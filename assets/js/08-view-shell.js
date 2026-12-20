@@ -70,8 +70,8 @@
       if (!bts) {
         titleEl.textContent = "No pipeline runs in this account yet";
         content.innerHTML = `<p class="md:col-span-4 text-cream-200/80 py-2">${CONFIG.USE_MOCK
-          ? "Add a recipe (or try a sample recording) to inspect the S3 upload, Amazon Transcribe timestamps, Amazon Bedrock extraction, and DynamoDB save."
-          : "Add a recipe in this session to inspect the real S3 upload, Amazon Transcribe timestamps, Amazon Bedrock extraction, and DynamoDB save."}</p>`;
+          ? "Add a recipe (or try a sample recording) to inspect the media upload, audio transcription, Gemini API extraction (gemini-4-hydrogen), and saved cookbook entry."
+          : "Add a recipe in this session to inspect the S3 upload, Amazon Transcribe timestamps, Gemini API extraction (gemini-4-hydrogen), and DynamoDB save."}</p>`;
         return;
       }
       const fmtMs = (ms) => (ms === null || ms === undefined || ms === "" || !Number.isFinite(Number(ms))) ? "—" : `${Math.round(Number(ms))} ms`;
@@ -102,9 +102,9 @@
         </div>
         <div class="bg-cocoa-800/80 rounded-xl p-3 border border-cream-100/10 flex flex-col justify-between gap-2">
           <div>
-            <div class="text-marigold-400 font-bold mb-1">${isGeminiRun ? "3. Gemini Extraction" : "3. Amazon Bedrock"}</div>
-            <p class="font-mono text-[11px] text-cream-100 break-all">${esc(bts.modelId || "—")}</p>
-            <p class="text-cream-200/70 mt-1">Analyze: ${fmtMs(isGeminiRun ? bts.timings?.transcribeMs : bts.timings?.bedrockMs)}</p>
+            <div class="text-marigold-400 font-bold mb-1">3. Gemini API</div>
+            <p class="font-mono text-[11px] text-cream-100 break-all">${esc(bts.modelId || "gemini-4-hydrogen")}</p>
+            <p class="text-cream-200/70 mt-1">Analyze: ${fmtMs(bts.timings?.geminiMs ?? bts.timings?.transcribeMs ?? bts.timings?.bedrockMs)}</p>
           </div>
           <div class="pt-2 border-t border-cream-100/10">
             <div class="text-marigold-400 font-bold mb-0.5">${isGeminiRun ? "4. Saved Cookbook" : "4. DynamoDB Save"}</div>
@@ -141,11 +141,11 @@
 
     function renderArchitectureModal() {
       const stages = [
-        { id: "web",        title: "Web App (Amplify)",       sub: "Single-file PWA + client-side jsPDF cards" },
-        { id: "s3",         title: "Amazon S3",               sub: "Direct presigned PUT for family videos & transcripts" },
-        { id: "transcribe", title: "Amazon Transcribe",       sub: "Hinglish / hi-IN speech-to-text with timestamps" },
-        { id: "bedrock",    title: "Lambda + Amazon Bedrock", sub: "Extracts ratio schema, vague cues & sensory hints" },
-        { id: "dynamodb",   title: "Amazon DynamoDB",         sub: "Single-table cookbook scoped per Cognito user sub" }
+        { id: "web",        title: "Web App",                sub: "Responsive app + client-side jsPDF pamphlet cards" },
+        { id: "s3",         title: "Video / Audio Upload",   sub: "Streams any size recording directly to disk / Gemini Files API" },
+        { id: "transcribe", title: "Audio Transcription",    sub: "Gemini 4 Hydrogen listens to video audio with Hinglish timestamps" },
+        { id: "bedrock",    title: "Gemini API",             sub: "Uses gemini-4-hydrogen via server-side GEMINI_API_KEY" },
+        { id: "dynamodb",   title: "Cookbook Storage",       sub: "Saved recipes locally in demo or DynamoDB per user in AWS mode" }
       ];
 
       const body = document.getElementById("archModalBody");
@@ -173,8 +173,8 @@
         </div>
         <div class="bg-cream-50 border border-cream-300 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div class="text-xs text-cocoa-700 space-y-1">
-            <p class="font-semibold text-cocoa-900">Mode: <span class="text-saffron-600">${CONFIG.USE_MOCK ? "MOCK (in-browser)" : "LIVE AWS"}</span> · Auth: <span class="font-mono">${esc(CONFIG.AUTH_MODE)}</span></p>
-            <p>During a real or simulated recipe run, each box highlights live as the job moves from S3 → Transcribe → Bedrock → DynamoDB.</p>
+            <p class="font-semibold text-cocoa-900">Mode: <span class="text-saffron-600">${CONFIG.USE_MOCK ? "GEMINI API (local preview)" : "LIVE AWS + GEMINI API"}</span> · Model: <span class="font-mono">gemini-4-hydrogen</span></p>
+            <p>During a recipe run, each box highlights live as the recording moves from Upload → Audio Transcription → Gemini API → Cookbook Save.</p>
           </div>
           <button id="simulateArchPulseBtn" type="button" class="min-h-[44px] px-4 rounded-xl bg-cocoa-900 hover:bg-cocoa-800 text-cream-50 text-xs font-semibold shrink-0 transition">
             Trace pipeline flow

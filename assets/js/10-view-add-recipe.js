@@ -61,7 +61,7 @@
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" stroke-linecap="round" stroke-linejoin="round"/>
                   </svg>
                   <span class="text-sm font-bold text-cocoa-900">Upload a video or audio</span>
-                  <span class="text-xs text-cocoa-700 mt-0.5">Any dish · MP4, MOV, WebM, MP3 (max 25 MB)</span>
+                  <span class="text-xs text-cocoa-700 mt-0.5">Any dish · MP4, MOV, WebM, M4A, MP3</span>
                   <input id="uploadVideoInput" type="file" accept="video/*,audio/*" class="hidden" />
                 </label>
               </div>
@@ -109,7 +109,6 @@
         </div>
       `;
 
-      const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
       let pickedFile = null;
 
       document.getElementById("backFromAddBtn").addEventListener("click", () => {
@@ -161,10 +160,6 @@
         if (!file) return;
         if (file.size < 100) {
           showAddError("That file appears empty. Please pick a real video or audio recording.");
-          return;
-        }
-        if (file.size > MAX_UPLOAD_BYTES) {
-          showAddError(`This clip is ${formatSize(file.size)}. Please upload or record a shorter clip under 25 MB.`);
           return;
         }
         pickedFile = file;

@@ -2,7 +2,7 @@
 
 Turn a family cooking video into a written, scalable recipe — keeping the exact Hinglish lines your dadi, nani and mummy actually said.
 
-The frontend is a plain static site (no build step). The backend is an AWS pipeline: S3 upload → Amazon Transcribe → Amazon Bedrock → DynamoDB, behind an API Gateway.
+The frontend is served alongside an Express server (`server.mjs`) that uses the Gemini API (`gemini-4-hydrogen` via `GEMINI_API_KEY`) to listen to uploaded videos, transcribe audio, and extract recipes. For AWS deployment, the backend pipeline uses S3 upload → Amazon Transcribe → Gemini API → DynamoDB, behind API Gateway.
 
 ---
 
@@ -15,7 +15,7 @@ assets/
   js/
     00-tailwind-config.js      Tailwind Play CDN theme (cream / saffron / marigold / cocoa + fonts)
     01-config.js               AWS wiring: CONFIG flags, API base, Cognito pool, auth token
-    02-bedrock-prompt.js       BEDROCK_RECIPE_PROMPT — the recipe JSON contract sent to Bedrock
+    02-bedrock-prompt.js       Recipe JSON extraction prompt contract for Gemini API
     03-recipe-normalizer.js    normalizeRecipe() + scaleRecipe() — ratio math, nothing else
     04-mock-extraction.js      offline engine: sample transcripts, vague-phrase patterns, mockExtract()
     05-family-data.js          relative metadata, SVG avatars, seeded demo accounts

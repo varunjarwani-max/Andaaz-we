@@ -224,11 +224,11 @@
         behindTheScenes: {
           transcript: segments,
           vagueSpots,
-          modelId: "anthropic.claude-3-5-sonnet-20241022-v2:0",
+          modelId: "gemini-4-hydrogen",
           timings: {
             uploadMs: 640,
             transcribeMs: 2850,
-            bedrockMs: 1420,
+            geminiMs: 1420,
             dynamoMs: 115
           }
         }

@@ -66,7 +66,7 @@ Creates a `JOB#<jobId>` record in DynamoDB and starts an Amazon Transcribe job (
 ---
 
 ### `GET /jobs/{jobId}` (`andaaz-job-status`)
-Polled by the client every 3 seconds. Checks Amazon Transcribe status. When Transcribe completes and no recipe is saved yet, reads `transcripts/<jobId>.json` from S3, calls Amazon Bedrock (`ConverseCommand`) with `BEDROCK_RECIPE_PROMPT`, saves the recipe to DynamoDB (and increments the relative's `recipeCount`), updates the job to `DONE`, and returns the full result.
+Polled by the client every 3 seconds. Checks Amazon Transcribe status. When Transcribe completes and no recipe is saved yet, reads `transcripts/<jobId>.json` from S3, calls the Gemini API (`gemini-4-hydrogen` via `@google/genai` Interactions API) with `GEMINI_RECIPE_PROMPT`, saves the recipe to DynamoDB (and increments the relative's `recipeCount`), updates the job to `DONE`, and returns the full result.
 
 **Response JSON (`200 OK`)**
 ```json
@@ -117,8 +117,8 @@ Polled by the client every 3 seconds. Checks Amazon Transcribe status. When Tran
     "vagueSpots": [
       { "startSec": 45, "phrase": "thoda sa", "context": "Ghee garam karo, thoda sa..." }
     ],
-    "modelId": "anthropic.claude-3-5-sonnet-20241022-v2:0",
-    "timings": { "transcribeMs": 2840, "bedrockMs": 1410, "dynamoMs": 95 }
+    "modelId": "gemini-4-hydrogen",
+    "timings": { "transcribeMs": 2840, "geminiMs": 1410, "dynamoMs": 95 }
   }
 }
 ```
@@ -227,6 +227,6 @@ Every query and mutation is strictly scoped by `PK = USER#<sub>`, ensuring compl
 | :--- | :--- | :--- |
 | `TABLE_NAME` | DynamoDB single-table name | `AndaazSe` |
 | `BUCKET_NAME` | S3 bucket for uploads and transcripts | `andaaz-se-media-prod` |
-| `BEDROCK_MODEL_ID` | Amazon Bedrock model ID for Converse API | `anthropic.claude-3-5-sonnet-20241022-v2:0` |
-| `BEDROCK_REGION` | AWS region where Bedrock model is enabled | `us-east-1` |
+| `GEMINI_API_KEY` | Google AI Studio Gemini API key (free tier supported) | *(stored in Secrets Manager / Lambda env)* |
+| `GEMINI_MODEL_ID` | Gemini model ID for extraction | `gemini-4-hydrogen` |
 | `ALLOWED_ORIGIN` | Frontend origin for CORS header | `https://main.d12345.amplifyapp.com` |

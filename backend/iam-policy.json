@@ -23,14 +23,6 @@
       "Resource": "*"
     },
     {
-      "Sid": "AndaazSeBedrockSingleModel",
-      "Effect": "Allow",
-      "Action": [
-        "bedrock:InvokeModel"
-      ],
-      "Resource": "arn:aws:bedrock:REPLACE_BEDROCK_REGION::foundation-model/anthropic.claude-3-5-sonnet-20241022-v2:0"
-    },
-    {
       "Sid": "AndaazSeDynamoDBSingleTable",
       "Effect": "Allow",
       "Action": [

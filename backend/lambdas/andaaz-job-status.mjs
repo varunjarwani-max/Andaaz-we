@@ -1,7 +1,7 @@
 // lambdas/andaaz-job-status.mjs (Node.js 20 ESM)
 import { TranscribeClient, GetTranscriptionJobCommand } from "@aws-sdk/client-transcribe";
 import { S3Client, GetObjectCommand } from "@aws-sdk/client-s3";
-import { BedrockRuntimeClient, ConverseCommand } from "@aws-sdk/client-bedrock-runtime";
+import { GoogleGenAI } from "@google/genai";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { randomUUID } from "node:crypto";
@@ -9,14 +9,17 @@ import { randomUUID } from "node:crypto";
 const {
   TABLE_NAME,
   BUCKET_NAME,
-  BEDROCK_MODEL_ID = "anthropic.claude-3-5-sonnet-20241022-v2:0",
-  BEDROCK_REGION = process.env.AWS_REGION || "us-east-1",
+  GEMINI_API_KEY,
+  GEMINI_MODEL_ID = "gemini-4-hydrogen",
   ALLOWED_ORIGIN = "*"
 } = process.env;
 
 const transcribe = new TranscribeClient({});
 const s3 = new S3Client({});
-const bedrock = new BedrockRuntimeClient({ region: BEDROCK_REGION });
+const ai = new GoogleGenAI({
+  apiKey: GEMINI_API_KEY,
+  httpOptions: { headers: { "User-Agent": "aistudio-build" } }
+});
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 
 const corsHeaders = {
@@ -26,7 +29,7 @@ const corsHeaders = {
   "Content-Type": "application/json"
 };
 
-const BEDROCK_RECIPE_PROMPT = `You are a culinary archivist converting an Indian family cooking video transcript (Hindi/Hinglish/English) into a structured JSON recipe.
+const GEMINI_RECIPE_PROMPT = `You are a culinary archivist converting an Indian family cooking video transcript (Hindi/Hinglish/English) into a structured JSON recipe.
 Output ONLY valid JSON matching this exact schema — no markdown fences, no commentary:
 {recipeId, relativeId, title, dish, createdAt, sourceS3Key, baseIngredientId, ingredients:[{id, name, ratioToBase, displayUnit, vague, vagueQuote, suggestedRatio, scalesLinearly, note}], yield:{ratioToBase, unit, statedInVideo}, steps:[{n, text, originalQuote, startSec, timerSeconds, sensoryCue}], lookForThis:[{cue, atStep}], confidence, openQuestions:[{id, question, field}]}
 Rules:
@@ -142,19 +145,26 @@ export const handler = async (event) => {
     const transcriptJson = JSON.parse(rawTranscript);
     const segments = buildTimestampedSegments(transcriptJson);
 
-    // Call Amazon Bedrock Converse API
-    const tBedrockStart = Date.now();
+    // Call Gemini API (gemini-4-hydrogen) via Interactions API
+    const tGeminiStart = Date.now();
     const userPrompt = `Relative ID: ${job.relativeId}\nSource S3 Key: ${job.s3Key}\nTimestamped Transcript:\n${segments.map(s => `[${s.startSec}s] ${s.text}`).join("\n")}`;
 
-    const converseRes = await bedrock.send(new ConverseCommand({
-      modelId: BEDROCK_MODEL_ID,
-      system: [{ text: BEDROCK_RECIPE_PROMPT }],
-      messages: [{ role: "user", content: [{ text: userPrompt }] }],
-      inferenceConfig: { maxTokens: 2400, temperature: 0.1 }
-    }));
-    const bedrockMs = Date.now() - tBedrockStart;
+    const interaction = await ai.interactions.create({
+      model: GEMINI_MODEL_ID,
+      system_instruction: GEMINI_RECIPE_PROMPT,
+      input: userPrompt,
+      response_format: {
+        type: "text",
+        mime_type: "application/json"
+      },
+      generation_config: {
+        thinking_level: "low"
+      },
+      store: false
+    });
+    const geminiMs = Date.now() - tGeminiStart;
 
-    const rawText = converseRes.output?.message?.content?.[0]?.text || "{}";
+    const rawText = interaction.output_text || "{}";
     const cleaned = rawText.replace(/^```json\s*|\s*```$/g, "").trim();
     const recipe = JSON.parse(cleaned);
 
@@ -191,8 +201,8 @@ export const handler = async (event) => {
       vagueSpots: (finalRecipe.ingredients || [])
         .filter(i => i.vague && i.vagueQuote)
         .map(i => ({ phrase: i.vagueQuote, ingredientId: i.id })),
-      modelId: BEDROCK_MODEL_ID,
-      timings: { bedrockMs, dynamoMs: Date.now() - tDdbStart }
+      modelId: GEMINI_MODEL_ID,
+      timings: { geminiMs, dynamoMs: Date.now() - tDdbStart }
     };
 
     await ddb.send(new UpdateCommand({

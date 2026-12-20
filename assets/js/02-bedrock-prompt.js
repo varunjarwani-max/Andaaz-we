@@ -1,9 +1,9 @@
-/* Andaaz Se — frontend script 02 of 14: Amazon Bedrock recipe-extraction prompt
+/* Andaaz Se — frontend script 02 of 14: Gemini API recipe-extraction prompt
    Classic script: shares one global scope with the other numbered scripts,
    so the load order in index.html matters. */
 
     /* =========================================================================
-       2. AMAZON BEDROCK SYSTEM PROMPT (Single source of truth for real backend)
+       2. GEMINI API SYSTEM PROMPT (Single source of truth for gemini-4-hydrogen)
        ========================================================================= */
 
     const BEDROCK_RECIPE_PROMPT = `You are a culinary archivist converting an Indian family cooking video transcript (Hindi/Hinglish/English) into a structured JSON recipe.

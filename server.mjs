@@ -1,6 +1,9 @@
 import express from "express";
 import multer from "multer";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { GoogleGenAI } from "@google/genai";
 import {
@@ -19,7 +22,9 @@ const ASSETS_DIR = path.resolve(ROOT, "assets");
 const INDEX_HTML = path.resolve(ROOT, "index.html");
 const PORT = Number(process.env.PORT ?? 3000);
 const HOST = process.env.HOST ?? "0.0.0.0";
-const MAX_MEDIA_BYTES = 25 * 1024 * 1024; // 25 MB
+const UPLOAD_TMP_DIR = path.join(os.tmpdir(), "andaaz-se-uploads");
+
+fs.mkdirSync(UPLOAD_TMP_DIR, { recursive: true });
 
 const ALLOWED_MEDIA_MIMES = new Set([
   "video/mp4",
@@ -88,8 +93,11 @@ function mapGeminiError(err) {
   if (status === 429 || /RESOURCE_EXHAUSTED|quota|rate limit/i.test(msg)) {
     return { status: 429, error: "Gemini rate limit or quota reached. Please wait a moment and try again." };
   }
+  if (status === 404 || /NOT_FOUND/i.test(msg)) {
+    return { status: 404, error: `Model "${GEMINI_MODEL}" was not found for this API key. Please check your Gemini API key access.` };
+  }
   if (status === 400) {
-    return { status: 400, error: "This video or audio format could not be processed. Try a shorter MP4, WebM, MOV, or MP3 clip." };
+    return { status: 400, error: "This video or audio format could not be processed. Try an MP4, WebM, MOV, M4A, WAV, or MP3 clip." };
   }
   return { status: 502, error: "Could not finish analyzing the recipe right now. Please try again in a moment." };
 }
@@ -110,6 +118,31 @@ async function runGeminiWithRetry(ai, params, maxRetries = 1) {
   throw lastErr;
 }
 
+async function waitForGeminiFileActive(ai, uploadedFile, maxWaitMs = 180000) {
+  let current = uploadedFile;
+  const startedAt = Date.now();
+  while (current && current.state && String(current.state).toUpperCase() === "PROCESSING") {
+    if (Date.now() - startedAt > maxWaitMs) {
+      throw new Error("Timed out waiting for Gemini to process the uploaded video.");
+    }
+    await new Promise((r) => setTimeout(r, 2000));
+    current = await ai.files.get({ name: current.name });
+  }
+  if (current && current.state && String(current.state).toUpperCase() === "FAILED") {
+    throw new Error("Gemini could not process this video file.");
+  }
+  return current;
+}
+
+async function safeUnlink(filePath) {
+  if (!filePath) return;
+  try {
+    await fs.promises.unlink(filePath);
+  } catch {
+    // Ignore cleanup errors for already-removed temp files.
+  }
+}
+
 function sanitizeDisplayFilename(name) {
   return path.basename(String(name || "cooking-clip.mp4")).replace(/[^a-zA-Z0-9._ -]/g, "_").slice(0, 120);
 }
@@ -122,11 +155,21 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "2mb" }));
+
+// Stream uploads directly to temp disk storage so large videos are never buffered in server RAM.
+const diskStorage = multer.diskStorage({
+  destination: (req, file, cb) => cb(null, UPLOAD_TMP_DIR),
+  filename: (req, file, cb) => {
+    const ext = path.extname(String(file?.originalname || "")).toLowerCase().replace(/[^a-z0-9.]/g, "");
+    const safeExt = EXT_TO_MIME[ext] ? ext : ".bin";
+    cb(null, `upload-${Date.now()}-${crypto.randomUUID()}${safeExt}`);
+  },
+});
 
 const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_MEDIA_BYTES, files: 1 },
+  storage: diskStorage,
+  limits: { files: 1 },
 });
 
 app.get("/api/health", (req, res) => {
@@ -138,13 +181,9 @@ app.get("/api/health", (req, res) => {
 });
 
 app.post("/api/analyze-video", (req, res, next) => {
+  res.setTimeout(0);
   upload.single("video")(req, res, (err) => {
     if (err instanceof multer.MulterError) {
-      if (err.code === "LIMIT_FILE_SIZE") {
-        return res.status(413).json({
-          error: "This clip is larger than 25 MB. Please upload or record a shorter clip (under 25 MB).",
-        });
-      }
       return res.status(400).json({ error: "Could not read the uploaded file. Please try again." });
     }
     if (err) {
@@ -153,44 +192,61 @@ app.post("/api/analyze-video", (req, res, next) => {
     next();
   });
 }, async (req, res) => {
-  const ai = createGeminiClient();
-  if (!ai) {
-    return res.status(503).json({
-      error: "Gemini API key is not configured on the server yet. Add GEMINI_API_KEY in Settings > Secrets to analyze uploaded videos.",
-    });
-  }
-
   const file = req.file;
-  if (!file || !file.buffer || file.buffer.length < 100) {
-    return res.status(400).json({ error: "Please attach a valid video or audio file." });
-  }
-
-  const mimeType = resolveMediaMime(file);
-  if (!mimeType) {
-    return res.status(400).json({
-      error: "Unsupported file format. Please upload an MP4, MOV, WebM, M4A, MP3, or WAV cooking clip.",
-    });
-  }
-
-  const relativeId = sanitizeRelativeId(req.body?.relativeId);
-  const relName = ALLOWED_RELATIVES[relativeId];
-  const safeName = sanitizeDisplayFilename(file.originalname);
-  const mediaBlockType = mimeType.startsWith("audio/") ? "audio" : "video";
-  const t0 = Date.now();
+  const tempFilePath = file?.path || null;
+  let remoteFile = null;
+  let ai = null;
 
   try {
+    ai = createGeminiClient();
+    if (!ai) {
+      return res.status(503).json({
+        error: "Gemini API key is not configured on the server yet. Add GEMINI_API_KEY in Settings > Secrets to analyze uploaded videos.",
+      });
+    }
+
+    if (!file || !tempFilePath || file.size < 100) {
+      return res.status(400).json({ error: "Please attach a valid video or audio file." });
+    }
+
+    const mimeType = resolveMediaMime(file);
+    if (!mimeType) {
+      return res.status(400).json({
+        error: "Unsupported file format. Please upload an MP4, MOV, WebM, M4A, MP3, WAV, or FLAC cooking clip.",
+      });
+    }
+
+    const relativeId = sanitizeRelativeId(req.body?.relativeId);
+    const relName = ALLOWED_RELATIVES[relativeId];
+    const safeName = sanitizeDisplayFilename(file.originalname);
+    const mediaBlockType = mimeType.startsWith("audio/") ? "audio" : "video";
+
+    // Upload from disk to Gemini Files API so large videos do not consume server RAM or base64 overhead.
+    const tUploadStart = Date.now();
+    const uploaded = await ai.files.upload({
+      file: tempFilePath,
+      config: {
+        mimeType,
+        displayName: safeName,
+      },
+    });
+    remoteFile = uploaded;
+    const readyFile = await waitForGeminiFileActive(ai, uploaded);
+    const uploadMs = Date.now() - tUploadStart;
+
+    const tAnalyzeStart = Date.now();
     const interaction = await runGeminiWithRetry(ai, {
       model: GEMINI_MODEL,
       system_instruction: GEMINI_RECIPE_SYSTEM_INSTRUCTION,
       input: [
         {
           type: mediaBlockType,
-          mime_type: mimeType,
-          data: file.buffer.toString("base64"),
+          mime_type: readyFile.mimeType || mimeType,
+          uri: readyFile.uri,
         },
         {
           type: "text",
-          text: `The cook in this recording is ${relName}. Analyze the actual audio speech and video frames carefully. Transcribe every spoken cooking line in Roman-script Hinglish/English with accurate startSec timestamps. Extract the exact dish name, ingredients, stated amounts and ratios, cooking steps, sensory cues, and ONLY ask clarifying questions for scalable non-base ingredients whose quantity is genuinely missing or vague. Remember: NEVER invent Gajar ka Halwa or any dish not in this clip.`,
+          text: `The cook in this recording is ${relName}. Listen closely to the full audio track of this video/audio clip AND watch the video frames. Transcribe every spoken cooking line verbatim in Roman-script Hinglish/English with accurate startSec timestamps. Extract the exact dish name, ingredients, stated amounts and ratios, cooking steps, sensory cues, and ONLY ask clarifying questions for scalable non-base ingredients whose quantity is genuinely missing or vague. Remember: NEVER invent Gajar ka Halwa or any dish not in this clip.`,
         },
       ],
       response_format: {
@@ -204,7 +260,7 @@ app.post("/api/analyze-video", (req, res, next) => {
       store: false,
     });
 
-    const elapsedMs = Date.now() - t0;
+    const geminiMs = Date.now() - tAnalyzeStart;
     const rawText = interaction.output_text;
     const parsed = parseJsonFromModelText(rawText);
 
@@ -226,9 +282,9 @@ app.post("/api/analyze-video", (req, res, next) => {
     });
 
     result.behindTheScenes.timings = {
-      uploadMs: 0,
-      transcribeMs: elapsedMs,
-      bedrockMs: 0,
+      uploadMs,
+      transcribeMs: geminiMs,
+      geminiMs,
       dynamoMs: 25,
     };
     result.behindTheScenes.mediaInfo = {
@@ -242,6 +298,15 @@ app.post("/api/analyze-video", (req, res, next) => {
     console.error("[analyze-video] error:", err?.status || "", err?.message || err);
     const mapped = mapGeminiError(err);
     return res.status(mapped.status).json({ error: mapped.error });
+  } finally {
+    if (ai && remoteFile?.name) {
+      try {
+        await ai.files.delete({ name: remoteFile.name });
+      } catch {
+        // Best-effort cleanup of remote uploaded file.
+      }
+    }
+    await safeUnlink(tempFilePath);
   }
 });
 
@@ -282,7 +347,7 @@ app.post("/api/analyze-transcript", async (req, res) => {
       store: false,
     });
 
-    const elapsedMs = Date.now() - t0;
+    const geminiMs = Date.now() - t0;
     const parsed = parseJsonFromModelText(interaction.output_text);
 
     if (parsed.isCookingContent === false) {
@@ -304,8 +369,8 @@ app.post("/api/analyze-transcript", async (req, res) => {
 
     result.behindTheScenes.timings = {
       uploadMs: 0,
-      transcribeMs: elapsedMs,
-      bedrockMs: 0,
+      transcribeMs: geminiMs,
+      geminiMs,
       dynamoMs: 20,
     };
 

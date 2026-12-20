@@ -205,9 +205,9 @@ ${[[100, 150, 0, -8], [160, 146, -1.2, 8], [118, 140, -2.1, -6], [146, 156, -.6,
       AppState.view = "loading";
 
       const captions = [
-        `Uploading ${fileObj.name || "your clip"}…`,
-        `Listening closely to ${relName}'s words & checking timestamps…`,
-        `Reading visible amounts, spoons, and cooking cues…`,
+        `Streaming ${fileObj.name || "your clip"} to Gemini…`,
+        `Listening closely to ${relName}'s audio track & building timestamps…`,
+        `Watching visible amounts, spoons, and cooking cues…`,
         `Detecting which ratios are already stated so we only ask what's missing…`
       ];
       renderLoadingView(relName, captions);
@@ -351,7 +351,7 @@ ${[[100, 150, 0, -8], [160, 146, -1.2, 8], [118, 140, -2.1, -6], [146, 156, -.6,
           }
           if (res.status === "DONE" && res.recipe) {
             if (!sawExtracting) {
-              // The real backend runs Bedrock inside the status call, so show that stage briefly.
+              // The real backend runs Gemini API inside the status call, so show that stage briefly.
               enterStage("bedrock", "bedrock");
               await loaderSleep(900);
               if (AppState.view !== "loading") return;
