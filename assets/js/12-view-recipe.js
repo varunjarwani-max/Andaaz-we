@@ -15,7 +15,9 @@
       AppState.view = "recipe";
       AppState.scaleMode = "base";
       const baseIng = (recipe.ingredients || []).find(i => i.id === recipe.baseIngredientId);
-      AppState.scaleValue = baseIng?.displayUnit === "ml" ? 500 : (baseIng?.displayUnit === "pcs" ? 4 : 1000);
+      AppState.scaleValue = recipe.baseAmountInVideo && recipe.baseAmountInVideo > 0
+        ? recipe.baseAmountInVideo
+        : (baseIng?.displayUnit === "ml" ? 500 : (baseIng?.displayUnit === "pcs" ? 4 : 1000));
       AppState.activeStepHighlight = null;
       renderAll();
     }
@@ -40,7 +42,7 @@
     }
 
     // Updates quantities without re-rendering, so video, timers and input focus survive.
-    function applyScaledInPlace(root, scaled) {
+    function applyScaledInPlace(root, scaled, recipe = null, rel = null) {
       scaled.ingredients.forEach(ing => {
         const el = root.querySelector(`[data-ing-amt="${CSS.escape(String(ing.id))}"]`);
         if (el) el.textContent = ing.formattedAmount;
@@ -64,6 +66,10 @@
           if (lbl) lbl.textContent = `Timer: ${fmtDuration(st.scaledTimerSeconds)}`;
         }
       });
+      const pamphletEl = root.querySelector("#inlinePamphletContainer");
+      if (pamphletEl && recipe && rel) {
+        pamphletEl.innerHTML = renderRecipePamphletHtml(recipe, rel, scaled);
+      }
     }
 
     async function renderRecipeView() {
@@ -81,9 +87,18 @@
       const confidencePct = Math.round((recipe.confidence || computeConfidence(recipe)) * 100);
       const confColor = confidencePct >= 88 ? "bg-emerald-600" : (confidencePct >= 70 ? "bg-marigold-500" : "bg-saffron-500");
 
-      const presetAmounts = scaled.baseUnit === "ml"
+      const basePresets = scaled.baseUnit === "ml"
         ? [250, 500, 1000]
         : (scaled.baseUnit === "pcs" ? [2, 4, 8] : [500, 1000, 1500]);
+      const presetAmounts = recipe.baseAmountInVideo && !basePresets.includes(recipe.baseAmountInVideo)
+        ? [recipe.baseAmountInVideo, ...basePresets.slice(0, 2)].sort((a, b) => a - b)
+        : basePresets;
+      const hasBoundVideo = Boolean(AppState.uploadedVideoUrl && AppState.uploadedVideoRecipeId === recipe.recipeId);
+      const detectedTranscript = Array.isArray(recipe.transcript) && recipe.transcript.length > 0
+        ? recipe.transcript
+        : (recipe.steps || []).filter(s => s.originalQuote).map(s => ({ startSec: s.startSec, text: s.originalQuote }));
+      const statedIngCount = (recipe.ingredients || []).filter(i => i.explicitInVideo).length;
+      const openQFields = new Set(questions.map(q => q.field));
 
       stage.innerHTML = `
         <article class="max-w-4xl mx-auto space-y-6">
@@ -92,12 +107,25 @@
             <button id="backToRelBtn" type="button" class="min-h-[44px] px-3 rounded-xl text-sm font-semibold text-cocoa-700 hover:bg-cream-200 transition flex items-center gap-1.5">
               ← ${esc(rel.name)}'s Cookbook
             </button>
-            <button id="openPdfPreviewBtn" type="button" class="min-h-[44px] px-4 rounded-xl bg-saffron-500 hover:bg-saffron-600 text-white text-sm font-semibold shadow-sm transition flex items-center gap-2">
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
-                <path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-              Download recipe card
-            </button>
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="deleteRecipeAskBtn" type="button" class="min-h-[44px] px-3 rounded-xl border border-cream-300 bg-white hover:bg-red-50 hover:border-red-200 text-cocoa-700 hover:text-red-700 text-xs sm:text-sm font-semibold transition">
+                Delete
+              </button>
+              <button id="openPdfPreviewBtn" type="button" class="min-h-[44px] px-4 rounded-xl bg-saffron-500 hover:bg-saffron-600 text-white text-sm font-semibold shadow-sm transition flex items-center gap-2">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                  <path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                Jump to pamphlet PDF
+              </button>
+            </div>
+          </div>
+
+          <div id="deleteConfirmBar" class="hidden rounded-xl bg-red-50 border border-red-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-sm text-red-900">
+            <span>Remove <strong>${esc(recipe.title)}</strong> from ${esc(rel.name)}'s cookbook?</span>
+            <div class="flex items-center gap-2">
+              <button id="cancelDeleteBtn" type="button" class="min-h-[40px] px-3 rounded-lg border border-red-200 bg-white text-xs font-semibold text-cocoa-800">Cancel</button>
+              <button id="confirmDeleteBtn" type="button" class="min-h-[40px] px-3.5 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-semibold">Yes, delete</button>
+            </div>
           </div>
 
           <!-- Recipe Header Card -->
@@ -106,14 +134,17 @@
               <div class="flex items-start gap-3.5">
                 <img src="${rel.photo}" alt="${esc(rel.name)}" class="w-14 h-14 rounded-full object-cover border-2 border-marigold-400 shrink-0" />
                 <div>
-                  <span class="text-xs font-bold uppercase tracking-wider text-saffron-600">As told by ${esc(rel.name)}</span>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-xs font-bold uppercase tracking-wider text-saffron-600">As told by ${esc(rel.name)}</span>
+                    ${recipe.dish ? `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-marigold-100 text-cocoa-900">${esc(recipe.dish)}</span>` : ""}
+                  </div>
                   <h1 class="font-serif text-2xl sm:text-3xl font-bold text-cocoa-900 mt-0.5">${esc(recipe.title)}</h1>
                   <p class="font-hand text-base sm:text-lg text-cocoa-700 mt-1">“${esc(rel.quote)}”</p>
                 </div>
               </div>
 
               <!-- Confidence Meter -->
-              <div class="sm:text-right shrink-0 bg-cream-100 rounded-xl p-3 border border-cream-200 min-w-[168px]">
+              <div class="sm:text-right shrink-0 bg-cream-100 rounded-xl p-3 border border-cream-200 min-w-[180px]">
                 <div class="flex items-center justify-between sm:justify-end gap-2 text-xs font-bold text-cocoa-800">
                   <span>Recipe clarity</span>
                   <span id="confidencePctText" class="text-saffron-700">${confidencePct}%</span>
@@ -122,14 +153,16 @@
                   <div class="h-full ${confColor} transition-all duration-300" style="width:${confidencePct}%"></div>
                 </div>
                 <p class="text-[11px] text-cocoa-700/80 mt-1">
-                  ${questions.length === 0 ? "No extra notes needed" : `Answer ${questions.length} ingredient note${questions.length > 1 ? "s" : ""} below`}
+                  ${questions.length === 0
+                    ? (statedIngCount > 0 ? `${statedIngCount} amounts detected · all clear` : "All clear — no extra notes needed")
+                    : `${statedIngCount > 0 ? `${statedIngCount} detected · ` : ""}${questions.length} vague note${questions.length > 1 ? "s" : ""} below`}
                 </p>
               </div>
             </div>
 
             <!-- Inline Video / Audio Clip Player for "Play her saying this" -->
             <div id="clipPlayerBox" class="mt-5 rounded-xl bg-cocoa-900 text-cream-50 p-3.5 sm:p-4">
-              ${AppState.uploadedVideoUrl ? `
+              ${hasBoundVideo ? `
                 <video id="realVideoPlayer" src="${AppState.uploadedVideoUrl}" controls class="w-full max-h-64 rounded-lg bg-black"></video>
               ` : `
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -148,15 +181,34 @@
                   <span class="text-[11px] text-cream-200/70 shrink-0">Tap “Play her saying this” on any step</span>
                 </div>
               `}
+
+              ${detectedTranscript.length > 0 ? `
+                <details class="mt-3 pt-2.5 border-t border-cream-100/15">
+                  <summary class="text-xs font-semibold text-marigold-400 cursor-pointer select-none min-h-[32px] flex items-center">
+                    View transcript detected from this recipe (${detectedTranscript.length} lines)
+                  </summary>
+                  <div class="mt-2 max-h-44 overflow-y-auto space-y-1 text-xs pr-1">
+                    ${detectedTranscript.map(seg => `
+                      <div class="flex gap-2 py-1 border-b border-cream-100/10 last:border-0">
+                        <span class="font-mono text-marigold-400 shrink-0">${fmtTime(seg.startSec)}</span>
+                        <span class="text-cream-100/90">${highlightVagueText(seg.text)}</span>
+                      </div>
+                    `).join("")}
+                  </div>
+                </details>
+              ` : ""}
             </div>
           </header>
 
-          <!-- Inline Open Questions (ONLY unstated yield & vague quantities) -->
+          <!-- Inline Open Questions (ONLY genuinely vague/unstated scalable amounts) -->
           ${questions.length > 0 ? `
             <section class="rounded-2xl bg-amber-50 border border-amber-300 p-4 sm:p-5 space-y-3" aria-label="Quick clarifying questions">
-              <div class="flex items-center gap-2">
-                <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
-                <h2 class="text-sm font-bold text-cocoa-900">Quick kitchen check — boosts recipe clarity</h2>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+                  <h2 class="text-sm font-bold text-cocoa-900">Quick kitchen check — only the vague amounts not stated in the video</h2>
+                </div>
+                ${statedIngCount > 0 ? `<span class="text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">${statedIngCount} amount${statedIngCount > 1 ? "s" : ""} already detected</span>` : ""}
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 ${questions.map(q => {
@@ -241,20 +293,25 @@
               <section class="rounded-2xl bg-cream-50 border border-cream-300 p-5">
                 <h2 class="font-serif text-xl font-bold text-cocoa-900 mb-3">Ingredients</h2>
                 <ul class="divide-y divide-cream-200">
-                  ${scaled.ingredients.map(ing => `
+                  ${scaled.ingredients.map(ing => {
+                    const needsCheck = openQFields.has(`ingredient:${ing.id}`);
+                    return `
                     <li class="py-2.5 flex items-start justify-between gap-3">
                       <div class="min-w-0">
                         <div class="text-sm font-semibold text-cocoa-900 flex items-center gap-1.5 flex-wrap">
                           <span>${esc(ing.name)}</span>
                           ${ing.id === recipe.baseIngredientId ? `<span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-saffron-50 text-saffron-700">Base</span>` : ""}
                         </div>
+                        ${ing.explicitInVideo && ing.statedAmountText ? `<p class="text-[11px] font-medium text-emerald-700 mt-0.5">From video: “${esc(ing.statedAmountText)}”</p>` : ""}
+                        ${needsCheck ? `<p class="text-[11px] font-medium text-amber-700 mt-0.5">Vague in clip — refine in kitchen check above</p>` : ""}
                         ${ing.note ? `<p class="text-xs text-cocoa-700/80 mt-0.5">${esc(ing.note)}</p>` : ""}
                       </div>
                       <span data-ing-amt="${esc(ing.id)}" class="shrink-0 text-right text-sm font-bold ${ing.isTasteAsYouGo ? "text-amber-700 bg-amber-50 px-2 py-0.5 rounded-lg text-xs" : "text-cocoa-900"}">
                         ${esc(ing.formattedAmount)}
                       </span>
                     </li>
-                  `).join("")}
+                  `;
+                  }).join("")}
                 </ul>
               </section>
 
@@ -334,6 +391,30 @@
               </ol>
             </section>
           </div>
+          <!-- Live Printable Recipe Pamphlet Demo & PDF Download -->
+          <section id="pamphletPreviewSection" class="rounded-2xl bg-cream-50 border border-cream-300 shadow-sm p-5 sm:p-6 space-y-4" aria-label="Recipe pamphlet preview">
+            <div class="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-3">
+              <div class="min-w-0 flex-1">
+                <span class="text-xs font-bold uppercase tracking-wider text-saffron-600">Live Keepsake Preview</span>
+                <h2 class="font-serif text-xl sm:text-2xl font-bold text-cocoa-900 mt-0.5">Recipe Pamphlet Demo</h2>
+                <p class="text-xs text-cocoa-700 mt-0.5">Updates live as you change the batch size or save a clarifying note — ready to print or share on WhatsApp.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <button id="openPamphletModalBtn" type="button" class="min-h-[44px] px-3.5 rounded-xl border border-cream-300 bg-white hover:bg-cream-100 text-cocoa-900 text-xs sm:text-sm font-semibold transition">
+                  Full-screen preview
+                </button>
+                <button id="downloadPamphletInlineBtn" type="button" class="min-h-[44px] px-4 rounded-xl bg-saffron-500 hover:bg-saffron-600 text-white text-xs sm:text-sm font-semibold shadow-sm transition flex items-center gap-2">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                    <path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                  Download PDF Pamphlet
+                </button>
+              </div>
+            </div>
+            <div id="inlinePamphletContainer" class="bg-cream-200/50 rounded-xl p-3 sm:p-5 border border-cream-300/70">
+              ${renderRecipePamphletHtml(recipe, rel, scaled)}
+            </div>
+          </section>
         </article>
       `;
 
@@ -344,7 +425,28 @@
         renderAll();
       });
 
-      document.getElementById("openPdfPreviewBtn").addEventListener("click", () => openPdfPreview(recipe, rel, scaled));
+      document.getElementById("openPdfPreviewBtn").addEventListener("click", () => {
+        document.getElementById("pamphletPreviewSection")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+
+      document.getElementById("openPamphletModalBtn").addEventListener("click", () => openPdfPreview(recipe, rel, scaled));
+      document.getElementById("downloadPamphletInlineBtn").addEventListener("click", () => downloadRecipePdf(recipe, rel, scaled));
+
+      const deleteConfirmBar = document.getElementById("deleteConfirmBar");
+      document.getElementById("deleteRecipeAskBtn").addEventListener("click", () => {
+        deleteConfirmBar.classList.toggle("hidden");
+      });
+      document.getElementById("cancelDeleteBtn").addEventListener("click", () => {
+        deleteConfirmBar.classList.add("hidden");
+      });
+      document.getElementById("confirmDeleteBtn").addEventListener("click", async () => {
+        clearAllTimers();
+        await api.deleteRecipe(recipe.recipeId);
+        showToast(`Deleted ${recipe.title}`, "info");
+        AppState.activeRecipeId = null;
+        AppState.view = "relative";
+        renderAll();
+      });
 
       // Scaler mode tabs
       stage.querySelectorAll(".scale-mode-btn").forEach(btn => {
@@ -363,7 +465,7 @@
       const applyScale = (val) => {
         AppState.scaleValue = val;
         scaled = scaleRecipe(recipe, AppState.scaleMode, val);
-        applyScaledInPlace(stage, scaled);
+        applyScaledInPlace(stage, scaled, recipe, rel);
       };
       scaleInput.addEventListener("input", () => {
         clearTimeout(scaleDebounceId);

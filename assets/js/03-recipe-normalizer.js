@@ -23,6 +23,10 @@
         const id = String(ing.id || `ing_${idx + 1}`);
         const unit = validUnits.has(ing.displayUnit) ? ing.displayUnit : "g";
         const isBase = id === baseId;
+        const scalesLinearly = isBase ? true : (typeof ing.scalesLinearly === "boolean" ? ing.scalesLinearly : true);
+        const statedAmountText = String(ing.statedAmountText || "").trim();
+        const explicitInVideo = Boolean(ing.explicitInVideo || (statedAmountText && /\d/.test(statedAmountText) && !ing.vague));
+        const vague = isBase || !scalesLinearly || explicitInVideo ? false : Boolean(ing.vague);
         const suggestedRatio = isBase ? 1.0 : (normalizeRatio(ing.suggestedRatio ?? ing.ratioToBase) ?? 0.05);
         const ratioToBase = isBase ? 1.0 : (normalizeRatio(ing.ratioToBase) ?? suggestedRatio);
         return {
@@ -30,14 +34,17 @@
           name: String(ing.name || "Ingredient"),
           ratioToBase,
           displayUnit: unit,
-          vague: Boolean(ing.vague),
-          vagueQuote: String(ing.vagueQuote || ""),
+          explicitInVideo,
+          statedAmountText: explicitInVideo ? statedAmountText : "",
+          vague,
+          vagueQuote: vague ? String(ing.vagueQuote || "") : "",
           suggestedRatio,
-          scalesLinearly: isBase ? true : (typeof ing.scalesLinearly === "boolean" ? ing.scalesLinearly : true),
+          scalesLinearly,
           note: String(ing.note || "")
         };
       });
 
+      const ingMap = new Map(ingredients.map(i => [i.id, i]));
       const rawYield = raw.yield && typeof raw.yield === "object" ? raw.yield : {};
       const yieldRatio = Number(rawYield.ratioToBase);
       const yieldObj = {
@@ -60,12 +67,24 @@
         atStep: Number(c.atStep) || 1
       })).filter(c => c.cue);
 
+      const transcript = (Array.isArray(raw.transcript) ? raw.transcript : []).map(seg => ({
+        startSec: Math.max(0, Math.floor(Number(seg.startSec) || 0)),
+        text: String(seg.text || "").trim()
+      })).filter(seg => seg.text);
+
       const openQuestions = (Array.isArray(raw.openQuestions) ? raw.openQuestions : []).map((q, idx) => ({
         id: String(q.id || `q_${idx + 1}`),
         question: String(q.question || ""),
         field: String(q.field || "")
-      })).filter(q => q.question && q.field && q.field !== "yield");
+      })).filter(q => {
+        if (!q.question || !q.field || q.field === "yield" || !q.field.startsWith("ingredient:")) return false;
+        const ing = ingMap.get(q.field.slice("ingredient:".length));
+        if (!ing) return false;
+        return ing.id !== baseId && ing.scalesLinearly && !ing.explicitInVideo && ing.vague;
+      });
 
+      const rawBaseAmt = Number(raw.baseAmountInVideo);
+      const baseAmountInVideo = Number.isFinite(rawBaseAmt) && rawBaseAmt > 0 ? rawBaseAmt : null;
       const conf = Number(raw.confidence);
       return {
         recipeId: String(raw.recipeId || ""),
@@ -75,12 +94,16 @@
         createdAt: String(raw.createdAt || new Date().toISOString()),
         sourceS3Key: String(raw.sourceS3Key || ""),
         baseIngredientId: baseId,
+        baseAmountInVideo,
         ingredients,
         yield: yieldObj,
         steps,
         lookForThis,
+        transcript,
         confidence: Number.isFinite(conf) ? Math.max(0, Math.min(1, conf)) : 0.75,
-        openQuestions
+        openQuestions,
+        analyzedBy: raw.analyzedBy ? String(raw.analyzedBy) : "",
+        modelId: raw.modelId ? String(raw.modelId) : ""
       };
     }
 

@@ -1,0 +1,8 @@
+{
+  "name": "Andaaz Se",
+  "description": "Turn family cooking videos into clear, scalable written recipes — keeping the exact Hinglish lines your dadi, nani and mummy actually said.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

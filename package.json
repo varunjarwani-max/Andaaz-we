@@ -4,7 +4,15 @@
   "private": true,
   "description": "Andaaz Se — turn family cooking videos into written, scalable recipes.",
   "scripts": {
-    "dev": "node scripts/dev-server.mjs",
-    "start": "node scripts/dev-server.mjs"
+    "dev": "node server.mjs",
+    "start": "node server.mjs",
+    "test": "node --test lib/recipe-guard.test.mjs",
+    "build": "node --input-type=module -e \"import { readdirSync } from 'node:fs'; import { execFileSync } from 'node:child_process'; const files = ['server.mjs', ...readdirSync('lib').filter(n => n.endsWith('.mjs')).map(n => 'lib/' + n), ...readdirSync('assets/js').filter(n => n.endsWith('.js')).map(n => 'assets/js/' + n), ...readdirSync('scripts').filter(n => n.endsWith('.mjs')).map(n => 'scripts/' + n)]; for (const f of files) execFileSync(process.execPath, ['--check', f], { stdio: 'inherit' }); console.log('Build check passed: all scripts valid.');\"",
+    "lint": "npm run build"
+  },
+  "dependencies": {
+    "@google/genai": "^3.12.0",
+    "express": "^5.3.0",
+    "multer": "^2.5.0"
   }
 }

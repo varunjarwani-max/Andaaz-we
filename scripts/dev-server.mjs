@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const port = Number(process.env.PORT ?? 3000);
+const host = process.env.HOST ?? "0.0.0.0";
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -47,7 +48,7 @@ const server = createServer(async (request, response) => {
   }
 });
 
-server.listen(port, () => {
+server.listen(port, host, () => {
   console.log(`Andaaz Se is served from ${root}`);
-  console.log(`Open http://localhost:${port}`);
+  console.log(`Open http://${host}:${port}`);
 });

@@ -163,10 +163,102 @@ ${[[100, 150, 0, -8], [160, 146, -1.2, 8], [118, 140, -2.1, -6], [146, 156, -.6,
       AppState.activeArchStage = null;
       AppState.view = "add";
       renderAll();
-      if (CONFIG.USE_MOCK) {
-        showToast("We couldn't hear that clearly. Try a closer recording.", "error");
-      } else if (!err || !err.toasted) {
-        showToast(err && err.step ? describeApiError(err) : "Recipe pipeline failed. Please try again.", "error");
+      const message = err && err.detail
+        ? err.detail
+        : (err && err.step ? describeApiError(err) : "Could not analyze this recipe. Please try again.");
+      setTimeout(() => {
+        const errBox = document.getElementById("addErrorBox");
+        if (errBox) {
+          errBox.textContent = message;
+          errBox.classList.remove("hidden");
+        }
+      }, 0);
+      if (!err || !err.toasted) {
+        showToast(message, "error");
+      }
+    }
+
+    async function completeGeminiRun(result, relName, bindVideoUrl = false) {
+      const normalized = normalizeRecipe(result.recipe);
+      setLoaderStage("dynamodb");
+      await api.saveRecipe(normalized, result.behindTheScenes || null);
+      if (bindVideoUrl && AppState.uploadedVideoUrl) {
+        AppState.uploadedVideoRecipeId = normalized.recipeId;
+      } else {
+        AppState.uploadedVideoRecipeId = null;
+      }
+      AppState.draftTranscript = "";
+      pollTimerId = setTimeout(async () => {
+        stopLoadingTimers();
+        AppState.activeArchStage = null;
+        renderBehindTheScenes();
+        await openRecipe(normalized.recipeId);
+        playPetalBurst();
+        showToast(`Saved ${normalized.title} to ${relName}'s cookbook!`, "success");
+      }, 900);
+    }
+
+    async function startGeminiVideoPipeline(fileObj) {
+      stopLoadingTimers();
+      const relId = AppState.selectedRelativeId;
+      const relName = currentAccount().relatives[relId]?.name || "Dadi";
+      AppState.view = "loading";
+
+      const captions = [
+        `Uploading ${fileObj.name || "your clip"}…`,
+        `Listening closely to ${relName}'s words & checking timestamps…`,
+        `Reading visible amounts, spoons, and cooking cues…`,
+        `Detecting which ratios are already stated so we only ask what's missing…`
+      ];
+      renderLoadingView(relName, captions);
+      setLoaderStage("s3");
+
+      const stageAdvance1 = setTimeout(() => {
+        if (AppState.view === "loading") setLoaderStage("transcribing");
+      }, 900);
+      const stageAdvance2 = setTimeout(() => {
+        if (AppState.view === "loading") setLoaderStage("bedrock");
+      }, 3600);
+
+      try {
+        const result = await api.analyzeVideo(fileObj, relId);
+        clearTimeout(stageAdvance1);
+        clearTimeout(stageAdvance2);
+        if (AppState.view !== "loading") return;
+        await completeGeminiRun(result, relName, true);
+      } catch (err) {
+        clearTimeout(stageAdvance1);
+        clearTimeout(stageAdvance2);
+        if (AppState.view === "loading") failPipeline(err);
+      }
+    }
+
+    async function startGeminiTranscriptPipeline(rawText) {
+      stopLoadingTimers();
+      const relId = AppState.selectedRelativeId;
+      const relName = currentAccount().relatives[relId]?.name || "Dadi";
+      AppState.view = "loading";
+
+      const captions = [
+        `Reading ${relName}'s transcript carefully…`,
+        `Extracting exact dish, ingredients, and stated amounts…`,
+        `Flagging only genuinely missing or vague measurements…`
+      ];
+      renderLoadingView(relName, captions);
+      setLoaderStage("transcribing");
+
+      const stageAdvance = setTimeout(() => {
+        if (AppState.view === "loading") setLoaderStage("bedrock");
+      }, 1000);
+
+      try {
+        const result = await api.analyzeTranscript(rawText, relId, "custom-transcript.txt");
+        clearTimeout(stageAdvance);
+        if (AppState.view !== "loading") return;
+        await completeGeminiRun(result, relName, false);
+      } catch (err) {
+        clearTimeout(stageAdvance);
+        if (AppState.view === "loading") failPipeline(err);
       }
     }
 

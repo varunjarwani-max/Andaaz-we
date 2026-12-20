@@ -84,29 +84,32 @@
         </div>
       `).join("");
 
+      const isGeminiRun = bts.modelId && bts.modelId.startsWith("gemini-");
+      const sizeText = bts.mediaInfo?.sizeBytes ? `${(bts.mediaInfo.sizeBytes / (1024 * 1024)).toFixed(1)} MB` : "";
+
       content.innerHTML = `
         <div class="bg-cocoa-800/80 rounded-xl p-3 border border-cream-100/10">
-          <div class="text-marigold-400 font-bold mb-1">1. S3 Presigned Upload</div>
-          <p class="text-cream-200/80 break-all font-mono text-[11px]">${esc(bts.s3Key || "—")}</p>
-          <p class="mt-2 text-cream-200/70">Direct PUT · ${fmtMs(bts.timings?.uploadMs)}</p>
+          <div class="text-marigold-400 font-bold mb-1">${isGeminiRun ? "1. Uploaded Media" : "1. S3 Presigned Upload"}</div>
+          <p class="text-cream-200/80 break-all font-mono text-[11px]">${esc(bts.mediaInfo?.filename || bts.s3Key || "—")}</p>
+          <p class="mt-2 text-cream-200/70">${isGeminiRun ? (sizeText ? `${esc(bts.mediaInfo?.mimeType || "video")} · ${sizeText}` : "Custom transcript") : `Direct PUT · ${fmtMs(bts.timings?.uploadMs)}`}</p>
         </div>
         <div class="bg-cocoa-800/80 rounded-xl p-3 border border-cream-100/10 md:col-span-2">
           <div class="flex items-center justify-between mb-1">
-            <span class="text-marigold-400 font-bold">2. Amazon Transcribe (hi-IN)</span>
+            <span class="text-marigold-400 font-bold">${isGeminiRun ? "2. Detected Transcript (Hinglish)" : "2. Amazon Transcribe (hi-IN)"}</span>
             <span class="text-[11px] text-amber-300">${(bts.vagueSpots || []).length} vague phrases flagged</span>
           </div>
-          <div class="max-h-36 overflow-y-auto pr-1 space-y-0.5">${transcriptHtml}</div>
+          <div class="max-h-36 overflow-y-auto pr-1 space-y-0.5">${transcriptHtml || '<p class="text-cream-200/60 py-1">No transcript segments captured.</p>'}</div>
         </div>
         <div class="bg-cocoa-800/80 rounded-xl p-3 border border-cream-100/10 flex flex-col justify-between gap-2">
           <div>
-            <div class="text-marigold-400 font-bold mb-1">3. Amazon Bedrock</div>
+            <div class="text-marigold-400 font-bold mb-1">${isGeminiRun ? "3. Gemini Extraction" : "3. Amazon Bedrock"}</div>
             <p class="font-mono text-[11px] text-cream-100 break-all">${esc(bts.modelId || "—")}</p>
-            <p class="text-cream-200/70 mt-1">Extract: ${fmtMs(bts.timings?.bedrockMs)}</p>
+            <p class="text-cream-200/70 mt-1">Analyze: ${fmtMs(isGeminiRun ? bts.timings?.transcribeMs : bts.timings?.bedrockMs)}</p>
           </div>
           <div class="pt-2 border-t border-cream-100/10">
-            <div class="text-marigold-400 font-bold mb-0.5">4. DynamoDB Save</div>
-            <p class="font-mono text-[11px] text-cream-200/80">PK: USER#${esc(AppState.accountId)}</p>
-            <p class="text-cream-200/70">Write: ${fmtMs(bts.timings?.dynamoMs)}</p>
+            <div class="text-marigold-400 font-bold mb-0.5">${isGeminiRun ? "4. Saved Cookbook" : "4. DynamoDB Save"}</div>
+            <p class="font-mono text-[11px] text-cream-200/80">${isGeminiRun ? `${bts.detectedCount ?? 0} stated · ${bts.vagueCount ?? 0} to clarify` : `PK: USER#${esc(AppState.accountId)}`}</p>
+            <p class="text-cream-200/70">${isGeminiRun ? "Stored in local cookbook" : `Write: ${fmtMs(bts.timings?.dynamoMs)}`}</p>
           </div>
         </div>
       `;

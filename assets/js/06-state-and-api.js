@@ -41,6 +41,8 @@
       scaleMode: "base", // "base" | "yield"
       scaleValue: 1000,
       uploadedVideoUrl: null,
+      uploadedVideoRecipeId: null,
+      draftTranscript: "",
       activeStepHighlight: null,
       offlineMode: false,
       activeArchStage: null, // "web" | "s3" | "transcribe" | "bedrock" | "dynamodb"
@@ -145,15 +147,54 @@
         if (!CONFIG.USE_MOCK) {
           return await callApi("POST", "/jobs", { jobId, s3Key, relativeId }, "Starting transcription job");
         }
-        const segments = mockTranscriptPayload || SAMPLE_TRANSCRIPTS.gajar_halwa.segments;
+        if (!Array.isArray(mockTranscriptPayload) || mockTranscriptPayload.length === 0) {
+          throw new ApiError("Starting transcription job", 0, "No transcript provided for this clip");
+        }
         mockJobs[jobId] = {
           jobId,
           s3Key,
           relativeId,
           pollCount: 0,
-          extracted: mockExtract(segments, relativeId, s3Key)
+          extracted: mockExtract(mockTranscriptPayload, relativeId, s3Key)
         };
         return { jobId, status: "UPLOADED" };
+      },
+
+      async analyzeVideo(file, relativeId) {
+        const formData = new FormData();
+        formData.append("video", file);
+        formData.append("relativeId", relativeId);
+        let res;
+        try {
+          res = await fetch("/api/analyze-video", { method: "POST", body: formData });
+        } catch (e) {
+          throw new ApiError("Video analysis", 0, "network");
+        }
+        let data = {};
+        try { data = await res.json(); } catch (e) {}
+        if (!res.ok) {
+          throw new ApiError("Video analysis", res.status, data.error || "Could not analyze this video.");
+        }
+        return data;
+      },
+
+      async analyzeTranscript(transcript, relativeId, sourceName = "custom-transcript.txt") {
+        let res;
+        try {
+          res = await fetch("/api/analyze-transcript", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ transcript, relativeId, sourceName })
+          });
+        } catch (e) {
+          throw new ApiError("Transcript analysis", 0, "network");
+        }
+        let data = {};
+        try { data = await res.json(); } catch (e) {}
+        if (!res.ok) {
+          throw new ApiError("Transcript analysis", res.status, data.error || "Could not analyze this transcript.");
+        }
+        return data;
       },
 
       async getJob(jobId) {
@@ -232,7 +273,7 @@
         return currentAccount().recipes.find(r => r.recipeId === recipeId) || null;
       },
 
-      async saveRecipe(recipe) {
+      async saveRecipe(recipe, btsMeta = null) {
         if (!CONFIG.USE_MOCK) {
           return await callApi("PUT", `/recipes/${encodeURIComponent(recipe.recipeId)}`, recipe, "Saving recipe");
         }
@@ -240,8 +281,30 @@
         const idx = acc.recipes.findIndex(r => r.recipeId === recipe.recipeId);
         if (idx >= 0) acc.recipes[idx] = recipe;
         else acc.recipes.unshift(recipe);
+        if (btsMeta) {
+          acc.lastBts = {
+            recipeTitle: recipe.title,
+            s3Key: recipe.sourceS3Key,
+            ...btsMeta
+          };
+        }
         persistDB();
         return recipe;
+      },
+
+      async deleteRecipe(recipeId) {
+        if (!CONFIG.USE_MOCK) {
+          return await callApi("DELETE", `/recipes/${encodeURIComponent(recipeId)}`, null, "Deleting recipe");
+        }
+        const acc = currentAccount();
+        acc.recipes = acc.recipes.filter(r => r.recipeId !== recipeId);
+        if (AppState.uploadedVideoRecipeId === recipeId) {
+          try { if (AppState.uploadedVideoUrl) URL.revokeObjectURL(AppState.uploadedVideoUrl); } catch (e) {}
+          AppState.uploadedVideoUrl = null;
+          AppState.uploadedVideoRecipeId = null;
+        }
+        persistDB();
+        return { ok: true };
       },
 
       async saveRelative(relative) {
