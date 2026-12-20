@@ -30,13 +30,13 @@ const BEDROCK_RECIPE_PROMPT = `You are a culinary archivist converting an Indian
 Output ONLY valid JSON matching this exact schema — no markdown fences, no commentary:
 {recipeId, relativeId, title, dish, createdAt, sourceS3Key, baseIngredientId, ingredients:[{id, name, ratioToBase, displayUnit, vague, vagueQuote, suggestedRatio, scalesLinearly, note}], yield:{ratioToBase, unit, statedInVideo}, steps:[{n, text, originalQuote, startSec, timerSeconds, sensoryCue}], lookForThis:[{cue, atStep}], confidence, openQuestions:[{id, question, field}]}
 Rules:
-1. Choose the main ingredient as baseIngredientId (ratioToBase = 1.0) and express every other ingredient as a ratio to it.
-2. Set scalesLinearly = false for salt, spices, and garnishes.
-3. For any quantity described by feel ("thoda sa", "apne hisaab se", "andaaz se"), set vague = true, keep vagueQuote verbatim, provide suggestedRatio, and add an openQuestion with field "ingredient:<id>".
-4. Preserve sensory cues verbatim in lookForThis with atStep.
-5. Keep each original Hinglish quote verbatim in originalQuote with startSec.
-6. Set yield.statedInVideo = true ONLY if explicitly stated; otherwise yield.ratioToBase = null and add one openQuestion {"id":"q-yield","question":"About how much did this make?","field":"yield"}.
-7. Never invent facts.`;
+1. Choose the main ingredient as baseIngredientId and give it ratioToBase = 1.0. Define every other ratioToBase as the number of that ingredient's displayUnit per exactly 1 displayUnit of the base ingredient. Calculate from transcript amounts; never assume familiar-dish proportions or insert a recipe-specific constant.
+2. Use only ingredients and quantities supported by the transcript. If a quantity is explicit or calculable from explicit amounts, mark it not vague and do not ask about it. Ask an ingredient question only when an amount is genuinely missing or imprecise and the ratio cannot be recovered; preserve the exact phrase and mark suggestedRatio as an estimate.
+3. Set scalesLinearly = false for salt, spices, and garnishes that do not scale linearly.
+4. Preserve supported sensory cues with atStep. Do not invent cues, ingredients, or cooking steps; omit unsupported details instead of filling gaps with generic recipe knowledge.
+5. Keep each original Hinglish quote verbatim in originalQuote with its exact startSec.
+6. Set yield.statedInVideo = true only if explicitly stated; otherwise set yield.ratioToBase = null and statedInVideo = false. Never add an openQuestion for yield.
+7. Output Roman-script Hinglish in originalQuote and vagueQuote; transliterate non-Latin transcript text. Never output Devanagari.`;
 
 function buildTimestampedSegments(transcribeJson) {
   const items = transcribeJson?.results?.items || [];

@@ -15,7 +15,7 @@
           <div class="flex items-center justify-between">
             <div>
               <h1 class="font-serif text-2xl sm:text-3xl font-bold text-cocoa-900">Capture a Family Recipe</h1>
-              <p class="text-sm text-cocoa-700 mt-1">Record any dish in Hindi, Hinglish, or English — we'll translate every <em>andaaz</em> into exact steps.</p>
+              <p class="text-sm text-cocoa-700 mt-1">Record any dish in Hindi, Hinglish, or English — we'll turn her words into clear steps and flag uncertain amounts.</p>
             </div>
             <button id="backFromAddBtn" type="button" class="min-h-[44px] px-3 rounded-xl text-sm font-semibold text-cocoa-700 hover:bg-cream-200 transition">Back</button>
           </div>
@@ -62,6 +62,7 @@
                   </svg>
                   <span class="text-sm font-bold text-cocoa-900">Upload a video</span>
                   <span class="text-xs text-cocoa-700 mt-0.5">MP4, MOV, or WebM from gallery</span>
+                  ${CONFIG.USE_MOCK ? `<span class="text-[11px] text-saffron-700 mt-1">Live AWS transcription required for uploaded videos</span>` : ""}
                   <input id="uploadVideoInput" type="file" accept="video/*,audio/*" class="hidden" />
                 </label>
               </div>
@@ -139,11 +140,13 @@
 
       document.getElementById("processUploadedBtn").addEventListener("click", () => {
         if (!pickedFile) return;
-        const lower = pickedFile.name.toLowerCase();
-        const fallbackSegments = lower.includes("dal")
-          ? SAMPLE_TRANSCRIPTS.dal_tadka.segments
-          : SAMPLE_TRANSCRIPTS.gajar_halwa.segments;
-        startExtractionPipeline(pickedFile, fallbackSegments);
+        if (CONFIG.USE_MOCK) {
+          const errBox = document.getElementById("addErrorBox");
+          errBox.textContent = "This preview cannot transcribe uploaded videos. Connect the live AWS pipeline to process this file, or use a sample recording or custom transcript to try the recipe flow.";
+          errBox.classList.remove("hidden");
+          return;
+        }
+        startExtractionPipeline(pickedFile);
       });
 
       document.getElementById("sampleGajarBtn").addEventListener("click", () => {

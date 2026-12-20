@@ -77,10 +77,7 @@
       const yieldKnown = !!(recipe.yield && recipe.yield.statedInVideo && Number(recipe.yield.ratioToBase) > 0);
       if (!yieldKnown && AppState.scaleMode === "yield") AppState.scaleMode = "base";
       let scaled = scaleRecipe(recipe, AppState.scaleMode, AppState.scaleValue);
-      const questions = [...(recipe.openQuestions || [])];
-      if (!yieldKnown && !questions.some(q => q.field === "yield")) {
-        questions.unshift({ id: "q-yield", question: "About how much did this make?", field: "yield" });
-      }
+      const questions = (recipe.openQuestions || []).filter(q => q.field !== "yield");
       const confidencePct = Math.round((recipe.confidence || computeConfidence(recipe)) * 100);
       const confColor = confidencePct >= 88 ? "bg-emerald-600" : (confidencePct >= 70 ? "bg-marigold-500" : "bg-saffron-500");
 
@@ -125,7 +122,7 @@
                   <div class="h-full ${confColor} transition-all duration-300" style="width:${confidencePct}%"></div>
                 </div>
                 <p class="text-[11px] text-cocoa-700/80 mt-1">
-                  ${(recipe.openQuestions || []).length === 0 ? "All quantities confirmed" : `Answer ${recipe.openQuestions.length} quick note${recipe.openQuestions.length > 1 ? "s" : ""} below`}
+                  ${questions.length === 0 ? "No extra notes needed" : `Answer ${questions.length} ingredient note${questions.length > 1 ? "s" : ""} below`}
                 </p>
               </div>
             </div>
@@ -226,9 +223,9 @@
                   Makes ~<span id="yieldText">${esc(scaled.formattedYield)}</span> ${esc(recipe.dish)}
                 </span>
               ` : `
-                <button id="addYieldChip" type="button" class="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-cocoa-900 font-semibold transition">
-                  + Add yield <span class="font-normal text-cocoa-700">— not said in the video</span>
-                </button>
+                <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cream-200/80 text-cocoa-800 font-medium">
+                  Yield not stated — scale by an ingredient
+                </span>
               `}
               <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cream-200/80 text-cocoa-800 font-medium">
                 Pan hint: <span id="panHintText">${esc(scaled.panHint)}</span>
@@ -391,19 +388,6 @@
           applyScale(preset);
         });
       });
-
-      // "Add yield" chip jumps to the inline yield question
-      const addYieldChip = document.getElementById("addYieldChip");
-      if (addYieldChip) {
-        addYieldChip.addEventListener("click", () => {
-          const form = stage.querySelector('form[data-q-field="yield"]');
-          if (!form) return;
-          const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-          form.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
-          const inp = form.querySelector('input[name="answerVal"]');
-          if (inp) inp.focus({ preventScroll: true });
-        });
-      }
 
       // First-timer vs Dadi's words toggle
       stage.querySelectorAll(".step-mode-btn").forEach(btn => {

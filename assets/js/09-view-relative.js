@@ -80,7 +80,7 @@
                 </div>
                 <h3 class="font-serif text-xl font-bold text-cocoa-900">${esc(rel.name)}'s cookbook is waiting for its first recipe</h3>
                 <p class="text-sm text-cocoa-700 mt-1.5 max-w-md mx-auto">
-                  Record ${esc(rel.name)} cooking anything — even if she only says <em>“thoda sa”</em> and <em>“apne hisaab se”</em>. Andaaz Se turns it into exact measurements and a keepsake card.
+                  Record ${esc(rel.name)} cooking anything — even if she only says <em>“thoda sa”</em> and <em>“apne hisaab se”</em>. Andaaz Se turns her words into clear steps and flags estimates for review.
                 </p>
                 <button id="emptyAddBtn" type="button" class="mt-5 min-h-[44px] px-5 rounded-xl bg-saffron-500 hover:bg-saffron-600 text-white text-sm font-semibold shadow-sm transition">
                   Add ${esc(rel.name)}'s first recipe
@@ -90,7 +90,7 @@
               <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 ${recipes.map(rec => {
                   const pct = Math.round((rec.confidence || 0.8) * 100);
-                  const pendingQ = (rec.openQuestions || []).length;
+                  const pendingQ = (rec.openQuestions || []).filter(q => q.field !== "yield").length;
                   return `
                     <button type="button" data-recipe-id="${esc(rec.recipeId)}"
                       class="recipe-card text-left group rounded-2xl bg-cream-50 border border-cream-300 hover:border-saffron-500 hover:shadow-md transition p-4 flex flex-col justify-between min-h-[172px]">

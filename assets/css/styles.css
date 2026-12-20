@@ -97,6 +97,13 @@
     @keyframes dBurst{0%{opacity:0;transform:scale(.3)}30%{opacity:1}100%{opacity:0;transform:scale(1.4)}}
     @keyframes dBounce{0%,100%{transform:translateY(0)}40%{transform:translateY(-7px)}}
 
+    /* The selected relative stays the cook throughout the loading story. */
+    .family-avatar-loading{display:block;width:100%;height:100%;object-fit:contain;animation:familyCook 2.8s ease-in-out infinite;transform-origin:50% 72%}
+    .family-avatar-loading[data-mood="tasting"]{animation-duration:3.6s}
+    .family-avatar-loading[data-mood="ready"]{animation:familyCelebrate .6s ease-out 2}
+    @keyframes familyCook{0%,100%{transform:translateY(0) rotate(-1deg)}50%{transform:translateY(-5px) rotate(1deg)}}
+    @keyframes familyCelebrate{0%,100%{transform:translateY(0) rotate(0)}45%{transform:translateY(-10px) rotate(-5deg)}75%{transform:translateY(-4px) rotate(4deg)}}
+
     /* Loader stage tracker */
     .d-track{display:grid;grid-template-columns:repeat(4,1fr);width:100%;max-width:26rem;margin:1.25rem 0 0;padding:0;list-style:none}
     .d-step{position:relative;display:flex;flex-direction:column;align-items:center;gap:.4rem;font-size:.75rem;line-height:1.3;font-weight:600;color:#7A5638}
@@ -120,7 +127,7 @@
 
     /* Respect reduced motion: static Dadi pose, no loops */
     @media (prefers-reduced-motion: reduce) {
-      .arch-active, .dadi, .dadi *, .d-dot::after, .petal-burst i {
+      .arch-active, .dadi, .dadi *, .family-avatar-loading, .d-dot::after, .petal-burst i {
         animation: none !important;
         transition: none !important;
       }

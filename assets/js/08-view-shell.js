@@ -112,14 +112,15 @@
       `;
     }
 
-    // Reuse the loader's Dadi as the empty-state illustration on any cookbook page.
+    // Use the selected cook's portrait in the empty state instead of reusing Dadi.
     function decorateEmptyStates() {
       const btn = document.getElementById("emptyAddBtn");
       const tile = btn && btn.parentElement ? btn.parentElement.firstElementChild : null;
-      if (!tile || tile === btn || tile.dataset.dadi) return;
-      tile.dataset.dadi = "1";
-      tile.className = "w-28 h-28 mx-auto mb-2";
-      tile.innerHTML = makeDadiSvg({ mood: "stirring", size: 112, label: "" });
+      const relativeId = AppState.selectedRelativeId || "dadi";
+      if (!tile || tile === btn || tile.dataset.relativeAvatar === relativeId) return;
+      tile.dataset.relativeAvatar = relativeId;
+      tile.className = "w-28 h-28 mx-auto mb-2 rounded-full bg-marigold-100 border-4 border-white shadow-sm p-2";
+      tile.innerHTML = `<img class="family-avatar-loading" src="${makeAvatarSvg(relativeId, "stir")}" alt="" />`;
     }
 
     window.addEventListener("DOMContentLoaded", () => {

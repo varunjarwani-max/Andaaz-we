@@ -87,9 +87,11 @@ ${[[100, 150, 0, -8], [160, 146, -1.2, 8], [118, 140, -2.1, -6], [146, 156, -.6,
     }
 
     function setDadiMood(mood) {
-      const svg = document.querySelector("#dadiStage svg.dadi");
-      if (!svg || !DADI_MOODS.includes(mood)) return;
-      DADI_MOODS.forEach(m => svg.classList.toggle(`m-${m}`, m === mood));
+      const avatar = document.querySelector("#dadiStage .family-avatar-loading");
+      if (!avatar || !DADI_MOODS.includes(mood)) return;
+      const expression = mood === "tasting" ? "taste" : (mood === "stirring" ? "stir" : "smile");
+      avatar.src = makeAvatarSvg(avatar.dataset.relativeId, expression);
+      avatar.dataset.mood = mood;
     }
 
     /* ---- Stage tracker: driven by the real pipeline stage, no fake percentages ---- */
@@ -132,8 +134,8 @@ ${[[100, 150, 0, -8], [160, 146, -1.2, 8], [118, 140, -2.1, -6], [146, 156, -.6,
       const stage = document.getElementById("mainStage");
       stage.innerHTML = `
         <div class="max-w-lg mx-auto py-8 sm:py-12 text-center flex flex-col items-center">
-          <div id="dadiStage" class="w-64 h-64 sm:w-72 sm:h-72">
-            ${makeDadiSvg({ mood: "listening", size: 288, label: `${relativeName}'s kitchen: stirring a warm kadhai while it snows outside` })}
+          <div id="dadiStage" class="family-avatar-stage w-48 h-48 sm:w-56 sm:h-56 rounded-full bg-marigold-100 border-4 border-white shadow-lg p-4" aria-hidden="true">
+            <img class="family-avatar-loading" data-relative-id="${esc(AppState.selectedRelativeId)}" data-mood="listening" src="${makeAvatarSvg(AppState.selectedRelativeId, "stir")}" alt="" />
           </div>
 
           <h2 class="font-serif text-2xl font-bold text-cocoa-900 mt-2">Writing down ${esc(relativeName)}'s recipe…</h2>

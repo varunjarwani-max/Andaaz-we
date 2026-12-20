@@ -14,25 +14,17 @@
       const baseUnit = baseIng?.displayUnit || "g";
       const validUnits = new Set(["g", "ml", "tbsp", "tsp", "pcs", "pinch"]);
 
-      const normalizeRatio = (ratio, unit) => {
+      const normalizeRatio = ratio => {
         const n = Number(ratio);
-        if (!Number.isFinite(n) || n <= 0) return null;
-        // Guard against weight-ratio accidentally paired with tbsp/tsp when base is in g/ml
-        if ((baseUnit === "g" || baseUnit === "ml") && unit === "tbsp" && n > 0.02) {
-          return Number((n / 15).toFixed(5));
-        }
-        if ((baseUnit === "g" || baseUnit === "ml") && unit === "tsp" && n > 0.05) {
-          return Number((n / 5).toFixed(5));
-        }
-        return n;
+        return Number.isFinite(n) && n > 0 ? n : null;
       };
 
       const ingredients = ingredientsRaw.map((ing, idx) => {
         const id = String(ing.id || `ing_${idx + 1}`);
         const unit = validUnits.has(ing.displayUnit) ? ing.displayUnit : "g";
         const isBase = id === baseId;
-        const suggestedRatio = isBase ? 1.0 : (normalizeRatio(ing.suggestedRatio ?? ing.ratioToBase, unit) ?? 0.05);
-        const ratioToBase = isBase ? 1.0 : (normalizeRatio(ing.ratioToBase, unit) ?? suggestedRatio);
+        const suggestedRatio = isBase ? 1.0 : (normalizeRatio(ing.suggestedRatio ?? ing.ratioToBase) ?? 0.05);
+        const ratioToBase = isBase ? 1.0 : (normalizeRatio(ing.ratioToBase) ?? suggestedRatio);
         return {
           id,
           name: String(ing.name || "Ingredient"),
@@ -72,7 +64,7 @@
         id: String(q.id || `q_${idx + 1}`),
         question: String(q.question || ""),
         field: String(q.field || "")
-      })).filter(q => q.question && q.field);
+      })).filter(q => q.question && q.field && q.field !== "yield");
 
       const conf = Number(raw.confidence);
       return {

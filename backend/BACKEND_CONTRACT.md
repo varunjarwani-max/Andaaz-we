@@ -108,9 +108,7 @@ Polled by the client every 3 seconds. Checks Amazon Transcribe status. When Tran
       { "cue": "Carrots turn deep ruby-orange and raw smell disappears", "atStep": 3 }
     ],
     "confidence": 0.74,
-    "openQuestions": [
-      { "id": "q-yield", "question": "About how much did this make?", "field": "yield" }
-    ]
+    "openQuestions": []
   },
   "behindTheScenes": {
     "transcript": [

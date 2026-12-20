@@ -38,11 +38,10 @@ Output ONLY valid JSON matching this exact schema — no markdown fences, no com
   "openQuestions": [ { "id": "string", "question": "string", "field": "yield | ingredient:<id>" } ]
 }
 Rules:
-1. Choose the single main ingredient as baseIngredientId with ratioToBase = 1.0 and express every other ingredient's ratioToBase in THAT ingredient's own displayUnit per 1 unit of baseIngredient.displayUnit. Example: if baseIngredient is carrots in "g" (1000 g) and the recipe uses 4 tbsp ghee, then for displayUnit "tbsp" ratioToBase MUST be 0.004 (4 / 1000), NOT 0.06. Prefer "g" for solids and "ml" for liquids whenever possible; only use "tbsp", "tsp", or "pcs" when ratioToBase is exact in that unit per 1 base unit.
-2. For salt, whole/ground spices, and garnishes that do not scale linearly, set scalesLinearly = false.
-3. For any quantity described by feel ("thoda sa", "apne hisaab se", "andaaz se", "itna ki"), set vague = true, keep vagueQuote verbatim, provide a realistic suggestedRatio, and add one openQuestion with field "ingredient:<id>".
-4. Preserve every sensory cue verbatim in lookForThis with its step number.
-5. Keep each speaker's original Hinglish line verbatim in steps[].originalQuote with its exact startSec timestamp.
-6. Set yield.statedInVideo = true ONLY if the speaker explicitly states the final output amount; otherwise set yield.statedInVideo = false, yield.ratioToBase = null, and add one openQuestion {"id":"q-yield","question":"About how much did this make?","field":"yield"}.
-7. Never invent steps, ingredients, or facts not grounded in the transcript.
-8. Write steps[].originalQuote and ingredients[].vagueQuote in Roman-script Hinglish only. If the transcript contains Devanagari (or any other non-Latin script), transliterate it into Roman letters (e.g. "थोड़ा सा" -> "thoda sa"). Never output Devanagari in any field.`;
+1. Choose the main ingredient as baseIngredientId and give it ratioToBase = 1.0. Define every other ratioToBase as the number of that ingredient's displayUnit per exactly 1 displayUnit of the base ingredient. For example, 200 g onions per 1000 g potatoes means ratioToBase = 0.2 when both use g; 250 ml water per 100 g lentils means 2.5 when water uses ml and lentils use g. Never use a recipe-specific constant or assume a familiar dish's usual proportions.
+2. Use quantities and ingredient names supported by the transcript. Do not turn an imprecise phrase into a falsely exact quantity. If a quantity is explicit or can be calculated from explicit amounts, set vague = false and do not ask about it. Ask an ingredient openQuestion only when its amount is genuinely missing or described imprecisely and the ratio cannot be recovered; set vague = true, preserve the exact phrase, and provide a clearly labeled practical suggestedRatio.
+3. For salt, spices, and garnishes that do not scale linearly, set scalesLinearly = false.
+4. Preserve sensory cues in lookForThis with their step numbers. Do not invent sensory cues or cooking steps absent from the transcript.
+5. Keep each speaker's Hinglish line verbatim in steps[].originalQuote with its exact startSec timestamp. Write clear first-timer instructions only from what the transcript supports; omit unsupported details rather than filling gaps with generic recipe knowledge.
+6. Set yield.statedInVideo = true only when the speaker explicitly states the final output amount. Otherwise set it to false and ratioToBase to null. Never create an openQuestion for yield; the app must not interrupt the cook to ask about yield.
+7. Write steps[].originalQuote and ingredients[].vagueQuote in Roman-script Hinglish only. Transliterate any non-Latin transcript text into Roman letters. Never output Devanagari in any field.`;

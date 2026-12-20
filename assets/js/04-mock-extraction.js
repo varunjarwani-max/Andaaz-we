@@ -191,14 +191,7 @@
         }
       }
 
-      // Build open questions strictly for unstated yield + vague linear ingredients
-      if (!yieldObj.statedInVideo) {
-        openQuestions.push({
-          id: "q-yield",
-          question: "About how much did this make?",
-          field: "yield"
-        });
-      }
+      // Only ask about genuinely vague ingredient amounts, never an unstated yield.
       ingredients.forEach(ing => {
         if (ing.vague && ing.scalesLinearly) {
           const shortName = ing.name.split(",")[0].split("(")[0].trim().toLowerCase();
