@@ -1,0 +1,8 @@
+{
+  "name": "andaaz-we",
+  "routes": {
+    "/old-page": { "status": 301, "to": "/new-page" },
+    "/docs": { "status": 302, "to": "https://docs.example.com/" },
+    "/user/:id": { "status": 200, "to": "/user.html" }
+  }
+}
