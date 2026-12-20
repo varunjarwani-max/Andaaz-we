@@ -26,6 +26,46 @@
       return Number(base.toFixed(2));
     }
 
+    function playPetalBurst(anchorEl) {
+      if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const rect = anchorEl && anchorEl.getBoundingClientRect ? anchorEl.getBoundingClientRect() : null;
+      const burst = document.createElement("div");
+      burst.className = "petal-burst";
+      burst.setAttribute("aria-hidden", "true");
+      burst.style.left = `${rect ? rect.left + rect.width / 2 : window.innerWidth / 2}px`;
+      burst.style.top = `${rect ? rect.top + rect.height / 2 : window.innerHeight / 2}px`;
+      burst.innerHTML = Array.from({ length: 12 }, (_, i) => `<i style="--a:${i * 30}deg;animation-delay:${(i % 3) * 40}ms"></i>`).join("");
+      document.body.appendChild(burst);
+      setTimeout(() => burst.remove(), 1400);
+    }
+
+    // Updates quantities without re-rendering, so video, timers and input focus survive.
+    function applyScaledInPlace(root, scaled) {
+      scaled.ingredients.forEach(ing => {
+        const el = root.querySelector(`[data-ing-amt="${CSS.escape(String(ing.id))}"]`);
+        if (el) el.textContent = ing.formattedAmount;
+      });
+      const yieldEl = root.querySelector("#yieldText");
+      if (yieldEl) yieldEl.textContent = scaled.formattedYield;
+      const panEl = root.querySelector("#panHintText");
+      if (panEl) panEl.textContent = scaled.panHint;
+      root.querySelectorAll("[data-for-base]").forEach(el => { el.textContent = `(for ${scaled.formattedBase})`; });
+      root.querySelectorAll(".scale-preset-btn").forEach(btn => {
+        const active = AppState.scaleMode === "base" && Number(AppState.scaleValue) === Number(btn.dataset.preset);
+        ["bg-saffron-500", "text-white", "border-saffron-500"].forEach(c => btn.classList.toggle(c, active));
+        ["bg-white", "text-cocoa-800", "border-cream-300", "hover:bg-cream-200"].forEach(c => btn.classList.toggle(c, !active));
+      });
+      scaled.steps.forEach(st => {
+        const btn = root.querySelector(`[data-timer-step="${st.n}"]`);
+        if (!btn) return;
+        btn.dataset.timerSec = st.scaledTimerSeconds;
+        if (!AppState.activeTimers[st.n]) {
+          const lbl = btn.querySelector("[data-timer-label]");
+          if (lbl) lbl.textContent = `Timer: ${fmtDuration(st.scaledTimerSeconds)}`;
+        }
+      });
+    }
+
     async function renderRecipeView() {
       const stage = document.getElementById("mainStage");
       const recipe = await api.getRecipe(AppState.activeRecipeId);
@@ -34,7 +74,13 @@
         return renderRelativeView();
       }
       const rel = currentAccount().relatives[recipe.relativeId];
-      const scaled = scaleRecipe(recipe, AppState.scaleMode, AppState.scaleValue);
+      const yieldKnown = !!(recipe.yield && recipe.yield.statedInVideo && Number(recipe.yield.ratioToBase) > 0);
+      if (!yieldKnown && AppState.scaleMode === "yield") AppState.scaleMode = "base";
+      let scaled = scaleRecipe(recipe, AppState.scaleMode, AppState.scaleValue);
+      const questions = [...(recipe.openQuestions || [])];
+      if (!yieldKnown && !questions.some(q => q.field === "yield")) {
+        questions.unshift({ id: "q-yield", question: "About how much did this make?", field: "yield" });
+      }
       const confidencePct = Math.round((recipe.confidence || computeConfidence(recipe)) * 100);
       const confColor = confidencePct >= 88 ? "bg-emerald-600" : (confidencePct >= 70 ? "bg-marigold-500" : "bg-saffron-500");
 
@@ -109,19 +155,19 @@
           </header>
 
           <!-- Inline Open Questions (ONLY unstated yield & vague quantities) -->
-          ${(recipe.openQuestions || []).length > 0 ? `
+          ${questions.length > 0 ? `
             <section class="rounded-2xl bg-amber-50 border border-amber-300 p-4 sm:p-5 space-y-3" aria-label="Quick clarifying questions">
               <div class="flex items-center gap-2">
                 <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
                 <h2 class="text-sm font-bold text-cocoa-900">Quick kitchen check — boosts recipe clarity</h2>
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                ${recipe.openQuestions.map(q => {
+                ${questions.map(q => {
                   const isYield = q.field === "yield";
                   const ingId = isYield ? null : q.field.replace("ingredient:", "");
                   const ing = ingId ? recipe.ingredients.find(i => i.id === ingId) : null;
                   const suggestedVal = isYield
-                    ? Math.round(scaled.baseAmount * 0.6)
+                    ? ""
                     : Math.round(scaled.baseAmount * (ing?.suggestedRatio || 0.15));
                   const unit = isYield ? (recipe.yield?.unit || "g") : (ing?.displayUnit || "g");
                   return `
@@ -129,9 +175,9 @@
                       <label class="text-xs font-bold text-cocoa-900">${esc(q.question)}</label>
                       ${ing?.vagueQuote ? `<span class="text-[11px] font-hand text-amber-800">She said: “${esc(ing.vagueQuote)}”</span>` : ""}
                       <div class="flex items-center gap-2">
-                        <input type="number" step="any" min="1" name="answerVal" value="${suggestedVal}"
+                        <input type="number" step="any" min="1" name="answerVal" value="${suggestedVal}" ${isYield ? `placeholder="?" required` : ""}
                           class="w-24 min-h-[44px] px-2.5 rounded-lg border border-cream-300 text-sm font-semibold text-cocoa-900" aria-label="${esc(q.question)}" />
-                        <span class="text-xs font-semibold text-cocoa-700">${esc(unit)} <span class="font-normal text-cocoa-700/70">(for ${esc(scaled.formattedBase)})</span></span>
+                        <span class="text-xs font-semibold text-cocoa-700">${esc(unit)} <span data-for-base class="font-normal text-cocoa-700/70">(for ${esc(scaled.formattedBase)})</span></span>
                         <button type="submit" class="ml-auto min-h-[44px] px-3 rounded-lg bg-saffron-500 hover:bg-saffron-600 text-white text-xs font-semibold">Save</button>
                       </div>
                     </form>
@@ -150,7 +196,7 @@
                   <button type="button" data-scale-mode="base" class="scale-mode-btn min-h-[40px] px-3 rounded-lg text-xs font-semibold transition ${AppState.scaleMode === "base" ? "bg-white text-cocoa-900 shadow-sm" : "text-cocoa-700"}">
                     Amount of ${esc(scaled.baseIngredientName.split(",")[0])}
                   </button>
-                  <button type="button" data-scale-mode="yield" class="scale-mode-btn min-h-[40px] px-3 rounded-lg text-xs font-semibold transition ${AppState.scaleMode === "yield" ? "bg-white text-cocoa-900 shadow-sm" : "text-cocoa-700"}">
+                  <button type="button" data-scale-mode="yield" ${yieldKnown ? "" : `disabled aria-disabled="true" title="Add the yield first"`} class="scale-mode-btn min-h-[40px] px-3 rounded-lg text-xs font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed ${AppState.scaleMode === "yield" ? "bg-white text-cocoa-900 shadow-sm" : "text-cocoa-700"}">
                     Wanted final amount
                   </button>
                 </div>
@@ -175,12 +221,17 @@
 
             <!-- Live Yield & Pan-Size Hint Bar -->
             <div class="mt-4 pt-3.5 border-t border-cream-200 flex flex-wrap items-center gap-3 text-xs">
-              <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-marigold-100/80 text-cocoa-900 font-semibold">
-                Makes ~${esc(scaled.formattedYield)} ${esc(recipe.dish)}
-                ${!recipe.yield?.statedInVideo ? `<span class="font-normal text-cocoa-700">(est.)</span>` : ""}
-              </span>
+              ${yieldKnown ? `
+                <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-marigold-100/80 text-cocoa-900 font-semibold">
+                  Makes ~<span id="yieldText">${esc(scaled.formattedYield)}</span> ${esc(recipe.dish)}
+                </span>
+              ` : `
+                <button id="addYieldChip" type="button" class="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-cocoa-900 font-semibold transition">
+                  + Add yield <span class="font-normal text-cocoa-700">— not said in the video</span>
+                </button>
+              `}
               <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cream-200/80 text-cocoa-800 font-medium">
-                Pan hint: ${esc(scaled.panHint)}
+                Pan hint: <span id="panHintText">${esc(scaled.panHint)}</span>
               </span>
             </div>
           </section>
@@ -202,7 +253,7 @@
                         </div>
                         ${ing.note ? `<p class="text-xs text-cocoa-700/80 mt-0.5">${esc(ing.note)}</p>` : ""}
                       </div>
-                      <span class="shrink-0 text-right text-sm font-bold ${ing.isTasteAsYouGo ? "text-amber-700 bg-amber-50 px-2 py-0.5 rounded-lg text-xs" : "text-cocoa-900"}">
+                      <span data-ing-amt="${esc(ing.id)}" class="shrink-0 text-right text-sm font-bold ${ing.isTasteAsYouGo ? "text-amber-700 bg-amber-50 px-2 py-0.5 rounded-lg text-xs" : "text-cocoa-900"}">
                         ${esc(ing.formattedAmount)}
                       </span>
                     </li>
@@ -302,32 +353,57 @@
       stage.querySelectorAll(".scale-mode-btn").forEach(btn => {
         btn.addEventListener("click", () => {
           const newMode = btn.dataset.scaleMode;
-          if (newMode === AppState.scaleMode) return;
+          if (newMode === AppState.scaleMode || btn.disabled) return;
           AppState.scaleMode = newMode;
           AppState.scaleValue = Math.round(newMode === "yield" ? scaled.estimatedYield : scaled.baseAmount);
           renderRecipeView();
         });
       });
 
-      // Scaler numeric input
-      document.getElementById("scaleValueInput").addEventListener("input", (e) => {
-        const val = parseFloat(e.target.value);
-        if (val > 0) {
-          AppState.scaleValue = val;
-          renderRecipeView();
-          const inp = document.getElementById("scaleValueInput");
-          if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
-        }
+      // Scaler numeric input: debounced, updated in place (no full re-render)
+      const scaleInput = document.getElementById("scaleValueInput");
+      let scaleDebounceId = null;
+      const applyScale = (val) => {
+        AppState.scaleValue = val;
+        scaled = scaleRecipe(recipe, AppState.scaleMode, val);
+        applyScaledInPlace(stage, scaled);
+      };
+      scaleInput.addEventListener("input", () => {
+        clearTimeout(scaleDebounceId);
+        scaleDebounceId = setTimeout(() => {
+          const val = parseFloat(scaleInput.value);
+          if (val > 0) applyScale(val);
+        }, 150);
       });
 
       // Scaler presets
       stage.querySelectorAll(".scale-preset-btn").forEach(btn => {
         btn.addEventListener("click", () => {
-          AppState.scaleMode = "base";
-          AppState.scaleValue = Number(btn.dataset.preset);
-          renderRecipeView();
+          const preset = Number(btn.dataset.preset);
+          if (AppState.scaleMode !== "base") {
+            AppState.scaleMode = "base";
+            AppState.scaleValue = preset;
+            renderRecipeView();
+            return;
+          }
+          clearTimeout(scaleDebounceId);
+          scaleInput.value = preset;
+          applyScale(preset);
         });
       });
+
+      // "Add yield" chip jumps to the inline yield question
+      const addYieldChip = document.getElementById("addYieldChip");
+      if (addYieldChip) {
+        addYieldChip.addEventListener("click", () => {
+          const form = stage.querySelector('form[data-q-field="yield"]');
+          if (!form) return;
+          const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          form.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
+          const inp = form.querySelector('input[name="answerVal"]');
+          if (inp) inp.focus({ preventScroll: true });
+        });
+      }
 
       // First-timer vs Dadi's words toggle
       stage.querySelectorAll(".step-mode-btn").forEach(btn => {
@@ -350,6 +426,7 @@
           }
           const updated = JSON.parse(JSON.stringify(recipe));
           if (field === "yield") {
+            updated.yield = { unit: "g", ...(updated.yield || {}) };
             updated.yield.ratioToBase = Number((val / scaled.baseAmount).toFixed(4));
             updated.yield.statedInVideo = true;
           } else if (field.startsWith("ingredient:")) {
@@ -362,7 +439,12 @@
           }
           updated.openQuestions = (updated.openQuestions || []).filter(q => q.id !== qId);
           updated.confidence = computeConfidence(updated);
-          await api.saveRecipe(updated);
+          try {
+            await api.saveRecipe(updated);
+          } catch (err) {
+            return; // real-mode failure already reported with step + HTTP status
+          }
+          playPetalBurst(form);
           showToast("Saved! Recipe quantities and clarity updated.", "success");
           renderRecipeView();
         });

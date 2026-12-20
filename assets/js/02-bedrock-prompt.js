@@ -44,4 +44,5 @@ Rules:
 4. Preserve every sensory cue verbatim in lookForThis with its step number.
 5. Keep each speaker's original Hinglish line verbatim in steps[].originalQuote with its exact startSec timestamp.
 6. Set yield.statedInVideo = true ONLY if the speaker explicitly states the final output amount; otherwise set yield.statedInVideo = false, yield.ratioToBase = null, and add one openQuestion {"id":"q-yield","question":"About how much did this make?","field":"yield"}.
-7. Never invent steps, ingredients, or facts not grounded in the transcript.`;
+7. Never invent steps, ingredients, or facts not grounded in the transcript.
+8. Write steps[].originalQuote and ingredients[].vagueQuote in Roman-script Hinglish only. If the transcript contains Devanagari (or any other non-Latin script), transliterate it into Roman letters (e.g. "थोड़ा सा" -> "thoda sa"). Never output Devanagari in any field.`;

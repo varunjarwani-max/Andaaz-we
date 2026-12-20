@@ -7,7 +7,12 @@
        ========================================================================= */
 
     async function renderSidebar() {
-      const relatives = await api.listRelatives();
+      let relatives = [];
+      try {
+        relatives = await api.listRelatives();
+      } catch (err) {
+        relatives = []; // real-mode failure was already reported by callApi
+      }
       const total = relatives.reduce((sum, r) => sum + r.recipeCount, 0);
       document.getElementById("totalRecipeCount").textContent = `${total} saved`;
 
@@ -60,12 +65,16 @@
       panel.classList.toggle("hidden", !AppState.btsOpen);
       document.getElementById("btsToggleBtn").setAttribute("aria-expanded", String(AppState.btsOpen));
 
-      const bts = currentAccount().lastBts;
+      // Real mode only shows what the real DONE response returned in this session.
+      const bts = CONFIG.USE_MOCK ? currentAccount().lastBts : AppState.liveBts;
       if (!bts) {
         titleEl.textContent = "No pipeline runs in this account yet";
-        content.innerHTML = `<p class="md:col-span-4 text-cream-200/80 py-2">Add a recipe (or try a sample recording) to inspect the S3 upload, Amazon Transcribe timestamps, Amazon Bedrock extraction, and DynamoDB save.</p>`;
+        content.innerHTML = `<p class="md:col-span-4 text-cream-200/80 py-2">${CONFIG.USE_MOCK
+          ? "Add a recipe (or try a sample recording) to inspect the S3 upload, Amazon Transcribe timestamps, Amazon Bedrock extraction, and DynamoDB save."
+          : "Add a recipe in this session to inspect the real S3 upload, Amazon Transcribe timestamps, Amazon Bedrock extraction, and DynamoDB save."}</p>`;
         return;
       }
+      const fmtMs = (ms) => (ms === null || ms === undefined || ms === "" || !Number.isFinite(Number(ms))) ? "—" : `${Math.round(Number(ms))} ms`;
 
       titleEl.textContent = `Last run: ${bts.recipeTitle}`;
       const transcriptHtml = (bts.transcript || []).map(seg => `
@@ -78,8 +87,8 @@
       content.innerHTML = `
         <div class="bg-cocoa-800/80 rounded-xl p-3 border border-cream-100/10">
           <div class="text-marigold-400 font-bold mb-1">1. S3 Presigned Upload</div>
-          <p class="text-cream-200/80 break-all font-mono text-[11px]">${esc(bts.s3Key)}</p>
-          <p class="mt-2 text-cream-200/70">Direct PUT · ${bts.timings?.uploadMs || 620} ms</p>
+          <p class="text-cream-200/80 break-all font-mono text-[11px]">${esc(bts.s3Key || "—")}</p>
+          <p class="mt-2 text-cream-200/70">Direct PUT · ${fmtMs(bts.timings?.uploadMs)}</p>
         </div>
         <div class="bg-cocoa-800/80 rounded-xl p-3 border border-cream-100/10 md:col-span-2">
           <div class="flex items-center justify-between mb-1">
@@ -91,17 +100,40 @@
         <div class="bg-cocoa-800/80 rounded-xl p-3 border border-cream-100/10 flex flex-col justify-between gap-2">
           <div>
             <div class="text-marigold-400 font-bold mb-1">3. Amazon Bedrock</div>
-            <p class="font-mono text-[11px] text-cream-100 break-all">${esc(bts.modelId)}</p>
-            <p class="text-cream-200/70 mt-1">Extract: ${bts.timings?.bedrockMs || 1400} ms</p>
+            <p class="font-mono text-[11px] text-cream-100 break-all">${esc(bts.modelId || "—")}</p>
+            <p class="text-cream-200/70 mt-1">Extract: ${fmtMs(bts.timings?.bedrockMs)}</p>
           </div>
           <div class="pt-2 border-t border-cream-100/10">
             <div class="text-marigold-400 font-bold mb-0.5">4. DynamoDB Save</div>
             <p class="font-mono text-[11px] text-cream-200/80">PK: USER#${esc(AppState.accountId)}</p>
-            <p class="text-cream-200/70">Write: ${bts.timings?.dynamoMs || 110} ms</p>
+            <p class="text-cream-200/70">Write: ${fmtMs(bts.timings?.dynamoMs)}</p>
           </div>
         </div>
       `;
     }
+
+    // Reuse the loader's Dadi as the empty-state illustration on any cookbook page.
+    function decorateEmptyStates() {
+      const btn = document.getElementById("emptyAddBtn");
+      const tile = btn && btn.parentElement ? btn.parentElement.firstElementChild : null;
+      if (!tile || tile === btn || tile.dataset.dadi) return;
+      tile.dataset.dadi = "1";
+      tile.className = "w-28 h-28 mx-auto mb-2";
+      tile.innerHTML = makeDadiSvg({ mood: "stirring", size: 112, label: "" });
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      document.body.classList.toggle("live-mode", !CONFIG.USE_MOCK);
+
+      const logo = document.querySelector("#brandBtn > span:first-child");
+      if (logo) {
+        logo.className = "w-9 h-9 rounded-xl bg-marigold-100 border border-marigold-400/60 overflow-hidden flex items-center justify-center shadow-sm shrink-0";
+        logo.innerHTML = makeDadiSvg({ variant: "logo", size: 36, still: true, label: "" });
+      }
+
+      const stageEl = document.getElementById("mainStage");
+      if (stageEl) new MutationObserver(decorateEmptyStates).observe(stageEl, { childList: true });
+    });
 
     function renderArchitectureModal() {
       const stages = [

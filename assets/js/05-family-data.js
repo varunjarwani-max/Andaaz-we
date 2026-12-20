@@ -17,26 +17,144 @@
     };
     const RELATIVE_ORDER = ["dadi", "nani", "mummy", "didi", "chachi", "masi", "bua"];
 
-    function makeAvatarSvg(relId) {
-      const m = RELATIVE_META[relId] || RELATIVE_META.dadi;
-      return `data:image/svg+xml;utf8,${encodeURIComponent(`
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
-          <rect width="96" height="96" rx="48" fill="#FEF3C7"/>
-          <circle cx="48" cy="48" r="44" fill="#FDE68A" opacity="0.45"/>
-          <path d="M16 94 C18 70, 78 70, 80 94 Z" fill="${m.saree}"/>
-          <path d="M26 75 Q48 86 70 75" fill="none" stroke="#FBBF24" stroke-width="2.5" opacity="0.8"/>
-          <circle cx="48" cy="30" r="14" fill="${m.hair}"/>
-          <circle cx="48" cy="46" r="20" fill="${m.skin}"/>
-          <path d="M28 44 C28 24, 68 24, 68 44 C64 34, 32 34, 28 44 Z" fill="${m.hair}"/>
-          <circle cx="48" cy="41" r="2" fill="#B91C1C"/>
-          <circle cx="41" cy="48" r="2.2" fill="#311C0E"/>
-          <circle cx="55" cy="48" r="2.2" fill="#311C0E"/>
-          ${m.glasses ? `<circle cx="41" cy="48" r="5.5" fill="none" stroke="#78350F" stroke-width="1.6"/><circle cx="55" cy="48" r="5.5" fill="none" stroke="#78350F" stroke-width="1.6"/><line x1="46.5" y1="48" x2="49.5" y2="48" stroke="#78350F" stroke-width="1.6"/>` : ""}
-          <path d="M42 56 Q48 61 54 56" fill="none" stroke="#6B3418" stroke-width="2" stroke-linecap="round"/>
-          <circle cx="35" cy="53" r="3" fill="#F97316" opacity="0.22"/>
-          <circle cx="61" cy="53" r="3" fill="#F97316" opacity="0.22"/>
-        </svg>
-      `)}`;
+    /* Original flat-illustration characters. Every relative shares one rig
+       (same line weight and proportions) and differs by these parameters. */
+    const AVATAR_STYLE = {
+      dadi:   { age: "old",   skin: "#C98E64", hair: "#E5E7EB", hairStyle: "bun",    cloth: "#D95D1E", trim: "#FBBF24", outfit: "saree", pattern: "border",  bindi: "dot",   glasses: "round", nose: "",     earrings: "stud",   bangles: ["#F59E0B", "#F59E0B"] },
+      nani:   { age: "old",   skin: "#E3B28C", hair: "#F9FAFB", hairStyle: "pallu",  cloth: "#FFF4DC", trim: "#9F1239", outfit: "saree", pattern: "border",  bindi: "tilak", glasses: "rect",  nose: "pin",  earrings: "stud",   bangles: ["#CBD5E1", "#CBD5E1"] },
+      mummy:  { age: "mid",   skin: "#B97A52", hair: "#3B2314", hairStyle: "braid",  cloth: "#EA580C", trim: "#FFF7ED", outfit: "saree", pattern: "dots",    bindi: "dot",   glasses: "",      nose: "pin",  earrings: "jhumka", bangles: ["#DC2626", "#F59E0B"] },
+      didi:   { age: "young", skin: "#E2B18B", hair: "#1A0F08", hairStyle: "long",   cloth: "#0F766E", trim: "#FDE68A", outfit: "kurta", pattern: "yoke",    bindi: "",      glasses: "",      nose: "",     earrings: "hoop",   bangles: ["#F59E0B"] },
+      chachi: { age: "mid",   skin: "#A86B45", hair: "#120A05", hairStyle: "topbun", cloth: "#CA8A04", trim: "#7C2D12", outfit: "saree", pattern: "stripes", bindi: "big",   glasses: "",      nose: "ring", earrings: "jhumka", bangles: ["#7C2D12", "#F59E0B", "#7C2D12"] },
+      masi:   { age: "mid",   skin: "#D9A077", hair: "#4A2C1A", hairStyle: "bob",    cloth: "#BE185D", trim: "#FBCFE8", outfit: "kurta", pattern: "paisley", bindi: "small", glasses: "cat",   nose: "",     earrings: "stud",   bangles: ["#F59E0B"] },
+      bua:    { age: "older", skin: "#C4855A", hair: "#57534E", hairStyle: "braid",  cloth: "#7F1D1D", trim: "#F59E0B", outfit: "saree", pattern: "check",   bindi: "tilak", glasses: "",      nose: "ring", earrings: "hoop",   bangles: ["#15803D", "#15803D", "#15803D"] }
+    };
+
+    function avatarSvgMarkup(relId, expression = "smile", size = 96) {
+      const s = AVATAR_STYLE[relId] || AVATAR_STYLE.dadi;
+      const ex = ["smile", "stir", "taste"].includes(expression) ? expression : "smile";
+      const ink = "#3A2212";
+      const lw = `stroke="${ink}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"`;
+      const brow = s.age === "old" ? "#9CA3AF" : (s.age === "older" ? "#78716C" : ink);
+      const o = [];
+
+      o.push(`<circle cx="48" cy="48" r="48" fill="#FEF3C7"/><circle cx="48" cy="48" r="42" fill="#FDE68A" opacity=".45"/>`);
+
+      // Hair and drape that sit behind the head
+      if (s.hairStyle === "bun") o.push(`<circle cx="48" cy="22" r="10" fill="${s.hair}" ${lw}/>`);
+      if (s.hairStyle === "topbun") o.push(`<circle cx="48" cy="18" r="9" fill="${s.hair}" ${lw}/><path d="M42 21q6 3 12 0" fill="none" stroke="${s.trim}" stroke-width="1.8"/>`);
+      if (s.hairStyle === "pallu") o.push(`<path d="M22 96L25 52C25 17 71 17 71 52L74 96Z" fill="${s.cloth}" ${lw}/>`);
+      if (s.hairStyle === "long") o.push(`<path d="M27 46C25 18 71 18 69 46L73 86L23 86Z" fill="${s.hair}" ${lw}/>`);
+      if (s.hairStyle === "bob") o.push(`<path d="M27 47C25 19 71 19 69 47L70 62Q66 65 62 61L34 61Q30 65 26 62Z" fill="${s.hair}" ${lw}/>`);
+
+      // Neck, body and outfit
+      o.push(`<path d="M42 56L42 70Q48 74 54 70L54 56Z" fill="${s.skin}" ${lw}/>`);
+      o.push(`<path d="M14 96C15 76 30 70 48 70C66 70 81 76 82 96Z" fill="${s.cloth}" ${lw}/>`);
+      if (s.outfit === "saree") {
+        o.push(`<path d="M38 72Q48 80 58 72" fill="none" stroke="${s.trim}" stroke-width="2"/>`);
+        o.push(`<path d="M58 71L36 96L48 96L67 74Z" fill="${s.cloth}" ${lw}/>`);
+        if (s.pattern === "border" || s.pattern === "check") o.push(`<path d="M58.5 73L38.5 96M65.5 75L46.5 96" stroke="${s.trim}" stroke-width="2.2" fill="none"/>`);
+      } else {
+        o.push(`<path d="M43 70L48 79L53 70" fill="none" stroke="${s.trim}" stroke-width="2"/>`);
+      }
+      const dotsAt = (pts, r, fill) => pts.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}"/>`).join("");
+      if (s.pattern === "border") o.push(`<path d="M17 91Q32 87 37 88" fill="none" stroke="${s.trim}" stroke-width="2"/>`);
+      if (s.pattern === "dots") o.push(dotsAt([[24, 86], [31, 80], [27, 93], [70, 84], [73, 92], [44, 90]], 1.3, s.trim));
+      if (s.pattern === "stripes") o.push(`<path d="M22 82v13M28 78v17M72 80v15M77 85v10" stroke="${s.trim}" stroke-width="1.5" opacity=".85"/>`);
+      if (s.pattern === "check") o.push(`<path d="M18 84H36M16 90H33M24 76v20M30 73v20" stroke="${s.trim}" stroke-width="1" opacity=".55"/>`);
+      if (s.pattern === "yoke") o.push(dotsAt([[38, 74], [40.5, 77.5], [44, 80], [52, 80], [55.5, 77.5], [58, 74]], 1.1, s.trim));
+      if (s.pattern === "paisley") o.push([[24, 84], [70, 82], [33, 92], [64, 92]].map(([x, y]) => `<path d="M${x} ${y}q3.2-4 0-7.5q-4.2 3.2 0 7.5z" fill="${s.trim}"/>`).join(""));
+
+      // Head
+      o.push(`<circle cx="29" cy="47" r="3.4" fill="${s.skin}" ${lw}/><circle cx="67" cy="47" r="3.4" fill="${s.skin}" ${lw}/>`);
+      o.push(`<circle cx="48" cy="45" r="19" fill="${s.skin}" ${lw}/>`);
+      o.push(s.hairStyle === "bob"
+        ? `<path d="M29.5 46C28 20 68 20 66.5 46C62 34 52 31 40 34C35 36 32 40 29.5 46Z" fill="${s.hair}" ${lw}/>`
+        : `<path d="M29.5 43C29 21 67 21 66.5 43C62 31 54 29 48 30C42 29 34 31 29.5 43Z" fill="${s.hair}" ${lw}/>`);
+      if (relId === "bua") o.push(`<path d="M45 27C41 30 36 34 33.5 40" stroke="#D6D3D1" stroke-width="2.2" fill="none" stroke-linecap="round"/>`);
+      if (s.hairStyle === "pallu") o.push(`<path d="M27 47C25 16 71 16 69 47C66 29 30 29 27 47Z" fill="${s.cloth}" ${lw}/><path d="M28.5 42C29 21 67 21 67.5 42" fill="none" stroke="${s.trim}" stroke-width="2.4"/>`);
+
+      // Earrings
+      const ear = (x) => s.earrings === "jhumka"
+        ? `<circle cx="${x}" cy="50.5" r="1.2" fill="#F59E0B"/><path d="M${x - 2.4} 55.5L${x - 1.2} 52h2.4l1.2 3.5Z" fill="#F59E0B" stroke="${ink}" stroke-width=".8"/>`
+        : (s.earrings === "hoop"
+          ? `<circle cx="${x}" cy="52.5" r="3" fill="none" stroke="#F59E0B" stroke-width="1.5"/>`
+          : `<circle cx="${x}" cy="50.5" r="1.8" fill="#F59E0B"/>`);
+      if (s.hairStyle !== "pallu") o.push(ear(29) + ear(67));
+
+      // Age lines
+      if (s.age === "old" || s.age === "older") o.push(`<path d="M33.5 45l-2.4-1.3M33.5 47.6l-2.4 1.3M62.5 45l2.4-1.3M62.5 47.6l2.4 1.3" stroke="${ink}" stroke-width=".9" opacity=".55" fill="none"/>`);
+      if (s.age === "old") o.push(`<path d="M42 35q6-1.5 12 0M39.5 53q-1.4 3 .6 5.5M56.5 53q1.4 3-.6 5.5" stroke="${ink}" stroke-width=".9" opacity=".45" fill="none"/>`);
+
+      // Brows and eyes per expression
+      o.push(`<path d="M37.5 41.5Q41 ${ex === "stir" ? 40.5 : 39.5} 44.5 41M51.5 41Q55 ${ex === "stir" ? 40.5 : 39.5} 58.5 41.5" stroke="${brow}" stroke-width="1.6" fill="none" stroke-linecap="round"/>`);
+      if (ex === "taste") {
+        o.push(`<path d="M38 47Q41 44 44 47M52 47Q55 44 58 47" fill="none" stroke="${ink}" stroke-width="1.8" stroke-linecap="round"/>`);
+      } else if (ex === "stir") {
+        o.push(`<ellipse cx="41" cy="47.6" rx="1.8" ry="1.5" fill="${ink}"/><ellipse cx="55" cy="47.6" rx="1.8" ry="1.5" fill="${ink}"/><path d="M38 46.2h6M52 46.2h6" stroke="${ink}" stroke-width="1.3" stroke-linecap="round"/>`);
+      } else {
+        o.push(`<ellipse cx="41" cy="46" rx="1.9" ry="2.3" fill="${ink}"/><ellipse cx="55" cy="46" rx="1.9" ry="2.3" fill="${ink}"/><circle cx="41.7" cy="45.2" r=".6" fill="#fff"/><circle cx="55.7" cy="45.2" r=".6" fill="#fff"/>`);
+      }
+
+      // Glasses
+      if (s.glasses === "round") o.push(`<g fill="#fff" fill-opacity=".2" stroke="#5C3A21" stroke-width="1.5"><circle cx="41" cy="46" r="5.2"/><circle cx="55" cy="46" r="5.2"/></g><path d="M46.2 46h3.6" stroke="#5C3A21" stroke-width="1.5"/>`);
+      if (s.glasses === "rect") o.push(`<g fill="#fff" fill-opacity=".2" stroke="#374151" stroke-width="1.5"><rect x="35.5" y="42.3" width="11" height="7.6" rx="2"/><rect x="49.5" y="42.3" width="11" height="7.6" rx="2"/></g><path d="M46.5 45.5h3" stroke="#374151" stroke-width="1.5"/>`);
+      if (s.glasses === "cat") o.push(`<g fill="#fff" fill-opacity=".2" stroke="#831843" stroke-width="1.6" stroke-linejoin="round"><path d="M34 41.5L46 42.5Q46.5 49 41 49.5Q35.5 49 35 44.5Z"/><path d="M62 41.5L50 42.5Q49.5 49 55 49.5Q60.5 49 61 44.5Z"/></g><path d="M46 44h4" stroke="#831843" stroke-width="1.5"/>`);
+
+      // Nose, jewellery, bindi
+      o.push(`<path d="M48.5 47.5Q47 51 49.5 52" fill="none" stroke="${ink}" stroke-width="1.3" stroke-linecap="round" opacity=".7"/>`);
+      if (s.nose === "pin") o.push(`<circle cx="51.2" cy="51" r="1.1" fill="#FDE68A" stroke="#F59E0B" stroke-width=".6"/>`);
+      if (s.nose === "ring") o.push(`<path d="M51 51.3a2.6 2.6 0 1 1-1.2 4" fill="none" stroke="#F59E0B" stroke-width="1.2"/>`);
+      if (s.bindi === "dot") o.push(`<circle cx="48" cy="37.5" r="1.8" fill="#B91C1C"/>`);
+      if (s.bindi === "small") o.push(`<circle cx="48" cy="38" r="1.2" fill="#1F2937"/>`);
+      if (s.bindi === "big") o.push(`<circle cx="48" cy="37.5" r="2.6" fill="#9F1239"/>`);
+      if (s.bindi === "tilak") o.push(`<rect x="47.2" y="33.5" width="1.6" height="5.2" rx=".8" fill="#B91C1C"/>`);
+
+      // Cheeks and mouth
+      o.push(`<circle cx="36" cy="53" r="3.2" fill="#F97316" opacity="${ex === "taste" ? .45 : .22}"/><circle cx="60" cy="53" r="3.2" fill="#F97316" opacity="${ex === "taste" ? .45 : .22}"/>`);
+      if (ex === "taste") o.push(`<path d="M43.5 56Q48 62 52.5 56Z" fill="#7C2D12" stroke="#6B3418" stroke-width="1.2" stroke-linejoin="round"/>`);
+      else if (ex === "stir") o.push(`<path d="M45.5 57Q48 58.6 50.5 57" fill="none" stroke="#6B3418" stroke-width="1.8" stroke-linecap="round"/>`);
+      else o.push(`<path d="M43 56.5Q48 60.5 53 56.5" fill="none" stroke="#6B3418" stroke-width="1.8" stroke-linecap="round"/>`);
+
+      // Hair falling in front of the shoulders
+      if (s.hairStyle === "braid") o.push(`<g fill="${s.hair}" ${lw}><ellipse cx="64" cy="63" rx="4" ry="5"/><ellipse cx="65" cy="71" rx="4" ry="5"/><ellipse cx="66" cy="79" rx="3.6" ry="4.6"/><ellipse cx="66.5" cy="86" rx="3.2" ry="4"/></g><circle cx="66.5" cy="91" r="2" fill="${s.trim}" stroke="${ink}" stroke-width="1"/>`);
+      if (s.hairStyle === "long") o.push(`<path d="M29 44C27 60 29 74 24 86L33 86C35 72 34 58 33 48ZM67 44C69 60 67 74 72 86L63 86C61 72 62 58 63 48Z" fill="${s.hair}" ${lw}/>`);
+
+      // Arm with bangles: resting, holding a ladle, or tasting from a spoon
+      const arm = ex === "taste" ? "M28 97L33 74L40 65" : "M26 97L31 85";
+      o.push(`<path d="${arm}" fill="none" stroke="${ink}" stroke-width="9.6" stroke-linecap="round" stroke-linejoin="round"/><path d="${arm}" fill="none" stroke="${s.skin}" stroke-width="6.4" stroke-linecap="round" stroke-linejoin="round"/>`);
+      const bangleY = ex === "taste" ? 80 : 92;
+      o.push(s.bangles.map((c, i) => `<path d="M${ex === "taste" ? 29.4 : 26.8} ${bangleY - i * 2.3}h6.8" stroke="${c}" stroke-width="1.8" stroke-linecap="round"/>`).join(""));
+      if (ex === "stir") o.push(`<path d="M33 82L45 93" stroke="#8B5A2B" stroke-width="2.6" stroke-linecap="round"/><ellipse cx="46" cy="94" rx="3.4" ry="2" fill="#6B3E1F"/>`);
+      if (ex === "taste") o.push(`<path d="M42 62L46.5 58.6" stroke="#8B5A2B" stroke-width="2" stroke-linecap="round"/><ellipse cx="47.6" cy="58" rx="2.2" ry="1.4" fill="#6B3E1F"/>`);
+      o.push(ex === "taste"
+        ? `<circle cx="40.5" cy="64" r="4" fill="${s.skin}" ${lw}/>`
+        : `<circle cx="31" cy="84" r="4.4" fill="${s.skin}" ${lw}/>`);
+
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="${size}" height="${size}">${o.join("")}</svg>`;
+    }
+
+    function makeAvatarSvg(relId, expression = "smile") {
+      return `data:image/svg+xml;utf8,${encodeURIComponent(avatarSvgMarkup(relId, expression))}`;
+    }
+
+    function svgToPngDataUrl(svgMarkup, size = 256) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => {
+          const canvas = document.createElement("canvas");
+          canvas.width = size;
+          canvas.height = size;
+          canvas.getContext("2d").drawImage(img, 0, 0, size, size);
+          resolve(canvas.toDataURL("image/png"));
+        };
+        img.onerror = () => reject(new Error("Could not rasterise SVG"));
+        img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`;
+      });
+    }
+
+    function avatarToPngDataUrl(relId, size = 256) {
+      return svgToPngDataUrl(avatarSvgMarkup(relId, "smile", size), size);
     }
 
     function buildSeedAccounts() {
