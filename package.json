@@ -7,7 +7,7 @@
     "dev": "node server.mjs",
     "start": "node server.mjs",
     "test": "node --test lib/recipe-guard.test.mjs",
-    "build": "node --input-type=module -e \"import { readdirSync } from 'node:fs'; import { execFileSync } from 'node:child_process'; const files = ['server.mjs', ...readdirSync('lib').filter(n => n.endsWith('.mjs')).map(n => 'lib/' + n), ...readdirSync('assets/js').filter(n => n.endsWith('.js')).map(n => 'assets/js/' + n), ...readdirSync('scripts').filter(n => n.endsWith('.mjs')).map(n => 'scripts/' + n)]; for (const f of files) execFileSync(process.execPath, ['--check', f], { stdio: 'inherit' }); console.log('Build check passed: all scripts valid.');\"",
+    "build": "node scripts/build.mjs",
     "lint": "npm run build"
   },
   "dependencies": {
