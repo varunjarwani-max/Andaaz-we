@@ -7,26 +7,82 @@
        ========================================================================= */
 
     const STORAGE_KEY = "andaaz_se_state_v1";
+
+    function isValidAccountData(acc) {
+      if (!acc || typeof acc !== "object") return false;
+      if (!acc.relatives || typeof acc.relatives !== "object" || Array.isArray(acc.relatives)) return false;
+      if (!Array.isArray(acc.recipes)) return false;
+      return true;
+    }
+
+    function getFallbackPhoto(relId) {
+      return typeof makeAvatarSvg === "function" ? makeAvatarSvg(relId) : "";
+    }
+
+    function normalizeStoredDB(parsed) {
+      if (!parsed || typeof parsed !== "object") return null;
+      if (!isValidAccountData(parsed.priya) || !isValidAccountData(parsed.rohan)) return null;
+
+      const order = Array.isArray(RELATIVE_ORDER) ? RELATIVE_ORDER : Object.keys(RELATIVE_META || {});
+      const accounts = ["priya", "rohan"];
+      for (const accId of accounts) {
+        const acc = parsed[accId];
+        if (!acc.displayName || typeof acc.displayName !== "string") {
+          acc.displayName = accId === "rohan" ? "Rohan" : "Priya";
+        }
+        const safeRelatives = {};
+        order.forEach(id => {
+          const existing = acc.relatives[id];
+          const meta = (typeof RELATIVE_META === "object" && RELATIVE_META && RELATIVE_META[id]) || {};
+          const rawPhoto = existing && typeof existing.photo === "string" ? existing.photo.trim() : "";
+          const photo = (!rawPhoto || rawPhoto.startsWith("data:image/svg+xml"))
+            ? getFallbackPhoto(id)
+            : rawPhoto;
+          safeRelatives[id] = {
+            relativeId: id,
+            name: (existing && typeof existing.name === "string" && existing.name.trim())
+              ? existing.name.trim()
+              : (meta.name || id),
+            quote: (existing && typeof existing.quote === "string" && existing.quote.trim())
+              ? existing.quote.trim()
+              : (meta.defaultQuote || ""),
+            photo
+          };
+        });
+        acc.relatives = safeRelatives;
+        acc.recipes = acc.recipes.filter(r => r && typeof r === "object" && r.recipeId);
+        if (acc.lastBts && typeof acc.lastBts !== "object") {
+          acc.lastBts = null;
+        }
+      }
+      return parsed;
+    }
+
     let DB = (() => {
       try {
-        const saved = window.localStorage.getItem(STORAGE_KEY);
+        const saved = window.localStorage && window.localStorage.getItem(STORAGE_KEY);
         if (saved) {
           const parsed = JSON.parse(saved);
-          if (parsed && parsed.priya && parsed.rohan) {
-            // Generated avatars are not user content: always use the current illustrations.
-            Object.values(parsed).forEach(acc => Object.entries(acc.relatives || {}).forEach(([id, rel]) => {
-              if (!rel.photo || rel.photo.startsWith("data:image/svg+xml")) rel.photo = makeAvatarSvg(id);
-            }));
-            return parsed;
-          }
+          const validated = normalizeStoredDB(parsed);
+          if (validated) return validated;
+          console.warn("Andaaz Se: ignored malformed localStorage state and restored seed accounts.");
         }
-      } catch (e) {}
-      return buildSeedAccounts();
+      } catch (e) {
+        console.warn("Andaaz Se: could not load localStorage state; using seed accounts.", e);
+      }
+      return typeof buildSeedAccounts === "function"
+        ? buildSeedAccounts()
+        : {
+            priya: { accountId: "priya", displayName: "Priya", relatives: {}, recipes: [], lastBts: null },
+            rohan: { accountId: "rohan", displayName: "Rohan", relatives: {}, recipes: [], lastBts: null }
+          };
     })();
 
     function persistDB() {
       try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(DB));
+        if (window.localStorage) {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(DB));
+        }
       } catch (e) {}
     }
 
@@ -52,7 +108,21 @@
     };
 
     function currentAccount() {
-      return DB[AppState.accountId];
+      if (!DB || typeof DB !== "object") {
+        DB = typeof buildSeedAccounts === "function" ? buildSeedAccounts() : {};
+      }
+      const acc = DB[AppState.accountId] || DB.priya || DB.rohan;
+      if (!acc) {
+        return { accountId: "priya", displayName: "Priya", relatives: {}, recipes: [], lastBts: null };
+      }
+      if (!acc.relatives || typeof acc.relatives !== "object") acc.relatives = {};
+      if (!Array.isArray(acc.recipes)) acc.recipes = [];
+      return acc;
+    }
+
+    function isPlaceholderApiBase(url) {
+      const s = String(url || "").trim();
+      return !s || /REPLACE_ME|REPLACE_REGION|example\.com/i.test(s);
     }
 
     function setOfflineChip(show) {
@@ -90,6 +160,14 @@
 
     // Real-mode only. Failures are toasted with the step name and HTTP status, then re-thrown.
     async function callApi(method, path, body = null, step = "API request", timeoutMs = 12000) {
+      if (CONFIG.USE_MOCK) {
+        throw new ApiError(step, 0, "API calls are disabled in mock mode");
+      }
+      if (isPlaceholderApiBase(CONFIG.API_BASE)) {
+        const apiErr = new ApiError(step, 0, "API_BASE is not configured yet");
+        reportApiError(apiErr);
+        throw apiErr;
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       let res;
@@ -128,14 +206,14 @@
     }
 
     // Unified API object — UI calls ONLY these methods.
-    // Real mode (CONFIG.USE_MOCK === false) never falls back to mock data.
+    // When CONFIG.USE_MOCK === true, NEVER call fetch("/api/...") or placeholder CONFIG.API_BASE.
     const api = {
       async getUploadUrl(filename, contentType, relativeId) {
         if (!CONFIG.USE_MOCK) {
           return await callApi("POST", "/uploads/presign", { filename, contentType, relativeId }, "Requesting upload URL");
         }
         const jobId = "job_" + Date.now().toString(36);
-        const ext = (filename.split(".").pop() || "mp4").toLowerCase();
+        const ext = (String(filename || "recipe.mp4").split(".").pop() || "mp4").toLowerCase();
         return {
           uploadUrl: "mock://s3-presigned-put",
           s3Key: `uploads/${AppState.accountId}/${jobId}.${ext}`,
@@ -161,6 +239,23 @@
       },
 
       async analyzeVideo(file, relativeId) {
+        if (CONFIG.USE_MOCK) {
+          const safeName = String(file?.name || "cooking-clip.mp4");
+          const safeRel = relativeId || AppState.selectedRelativeId || "dadi";
+          const sourceKey = `uploads/mock/${AppState.accountId}/${safeName}`;
+          const cleanedName = safeName.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim();
+          const mockLine = `0:00 Uploaded clip: ${cleanedName || "family cooking recording"}. Add spoken transcript lines below for dish-specific extraction in static preview mode.`;
+          const extracted = mockExtract(mockLine, safeRel, sourceKey);
+          extracted.recipe.analyzedBy = "mock";
+          extracted.recipe.transcript = [{ startSec: 0, text: mockLine.replace(/^0:00\s*/, "") }];
+          extracted.behindTheScenes.transcript = extracted.recipe.transcript;
+          extracted.behindTheScenes.mediaInfo = {
+            filename: safeName,
+            mimeType: file?.type || "video/mp4",
+            sizeBytes: Number(file?.size) || 0
+          };
+          return extracted;
+        }
         const formData = new FormData();
         formData.append("video", file);
         formData.append("relativeId", relativeId);
@@ -179,6 +274,14 @@
       },
 
       async analyzeTranscript(transcript, relativeId, sourceName = "custom-transcript.txt") {
+        if (CONFIG.USE_MOCK) {
+          const safeRel = relativeId || AppState.selectedRelativeId || "dadi";
+          const sourceKey = `uploads/mock/${AppState.accountId}/${sourceName}`;
+          const extracted = mockExtract(String(transcript || ""), safeRel, sourceKey);
+          extracted.recipe.analyzedBy = "mock";
+          extracted.recipe.transcript = extracted.behindTheScenes.transcript || [];
+          return extracted;
+        }
         let res;
         try {
           res = await fetch("/api/analyze-transcript", {
@@ -240,21 +343,29 @@
             throw apiErr;
           }
           return list.map(r => {
-            const meta = RELATIVE_META[r.relativeId] || {};
+            const meta = (typeof RELATIVE_META === "object" && RELATIVE_META && RELATIVE_META[r.relativeId]) || {};
             return {
               relativeId: r.relativeId,
               name: (r.name && r.name.trim()) ? r.name : (meta.name || r.relativeId),
               quote: (r.quote && r.quote.trim()) ? r.quote : (meta.defaultQuote || ""),
-              photo: (r.photo && r.photo.trim()) ? r.photo : makeAvatarSvg(r.relativeId),
+              photo: (r.photo && r.photo.trim()) ? r.photo : getFallbackPhoto(r.relativeId),
               recipeCount: Number(r.recipeCount) || 0
             };
           });
         }
         const acc = currentAccount();
-        return RELATIVE_ORDER.map(id => {
-          const r = acc.relatives[id];
-          const count = acc.recipes.filter(rec => rec.relativeId === id).length;
-          return { ...r, recipeCount: count };
+        const order = Array.isArray(RELATIVE_ORDER) ? RELATIVE_ORDER : Object.keys(acc.relatives);
+        return order.map(id => {
+          const meta = (typeof RELATIVE_META === "object" && RELATIVE_META && RELATIVE_META[id]) || {};
+          const r = acc.relatives[id] || {};
+          const count = acc.recipes.filter(rec => rec && rec.relativeId === id).length;
+          return {
+            relativeId: id,
+            name: (r.name && String(r.name).trim()) ? r.name : (meta.name || id),
+            quote: (r.quote && String(r.quote).trim()) ? r.quote : (meta.defaultQuote || ""),
+            photo: (r.photo && String(r.photo).trim()) ? r.photo : getFallbackPhoto(id),
+            recipeCount: count
+          };
         });
       },
 
@@ -262,7 +373,7 @@
         if (!CONFIG.USE_MOCK) {
           return await callApi("GET", `/relatives/${encodeURIComponent(relativeId)}/recipes`, null, "Loading recipes");
         }
-        return currentAccount().recipes.filter(r => r.relativeId === relativeId);
+        return currentAccount().recipes.filter(r => r && r.relativeId === relativeId);
       },
 
       async getRecipe(recipeId) {
@@ -270,7 +381,7 @@
           const rec = await callApi("GET", `/recipes/${encodeURIComponent(recipeId)}`, null, "Loading recipe");
           return rec ? normalizeRecipe(rec) : null;
         }
-        return currentAccount().recipes.find(r => r.recipeId === recipeId) || null;
+        return currentAccount().recipes.find(r => r && r.recipeId === recipeId) || null;
       },
 
       async saveRecipe(recipe, btsMeta = null) {
@@ -278,7 +389,7 @@
           return await callApi("PUT", `/recipes/${encodeURIComponent(recipe.recipeId)}`, recipe, "Saving recipe");
         }
         const acc = currentAccount();
-        const idx = acc.recipes.findIndex(r => r.recipeId === recipe.recipeId);
+        const idx = acc.recipes.findIndex(r => r && r.recipeId === recipe.recipeId);
         if (idx >= 0) acc.recipes[idx] = recipe;
         else acc.recipes.unshift(recipe);
         if (btsMeta) {
@@ -297,7 +408,7 @@
           return await callApi("DELETE", `/recipes/${encodeURIComponent(recipeId)}`, null, "Deleting recipe");
         }
         const acc = currentAccount();
-        acc.recipes = acc.recipes.filter(r => r.recipeId !== recipeId);
+        acc.recipes = acc.recipes.filter(r => r && r.recipeId !== recipeId);
         if (AppState.uploadedVideoRecipeId === recipeId) {
           try { if (AppState.uploadedVideoUrl) URL.revokeObjectURL(AppState.uploadedVideoUrl); } catch (e) {}
           AppState.uploadedVideoUrl = null;
@@ -313,7 +424,7 @@
         }
         const acc = currentAccount();
         acc.relatives[relative.relativeId] = {
-          ...acc.relatives[relative.relativeId],
+          ...(acc.relatives[relative.relativeId] || { relativeId: relative.relativeId }),
           quote: relative.quote,
           photo: relative.photo
         };

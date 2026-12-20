@@ -13,10 +13,12 @@
       } catch (err) {
         relatives = []; // real-mode failure was already reported by callApi
       }
-      const total = relatives.reduce((sum, r) => sum + r.recipeCount, 0);
-      document.getElementById("totalRecipeCount").textContent = `${total} saved`;
+      const total = relatives.reduce((sum, r) => sum + (Number(r.recipeCount) || 0), 0);
+      const countEl = document.getElementById("totalRecipeCount");
+      if (countEl) countEl.textContent = `${total} saved`;
 
       const listEl = document.getElementById("relativeList");
+      if (!listEl) return;
       listEl.innerHTML = relatives.map(r => {
         const active = r.relativeId === AppState.selectedRelativeId && AppState.view !== "add";
         return `
@@ -62,8 +64,10 @@
       const panel = document.getElementById("btsPanel");
       const content = document.getElementById("btsContent");
       const titleEl = document.getElementById("btsTitle");
+      if (!panel || !content || !titleEl) return;
       panel.classList.toggle("hidden", !AppState.btsOpen);
-      document.getElementById("btsToggleBtn").setAttribute("aria-expanded", String(AppState.btsOpen));
+      const toggleBtn = document.getElementById("btsToggleBtn");
+      if (toggleBtn) toggleBtn.setAttribute("aria-expanded", String(AppState.btsOpen));
 
       // Real mode only shows what the real DONE response returned in this session.
       const bts = CONFIG.USE_MOCK ? currentAccount().lastBts : AppState.liveBts;
@@ -123,14 +127,16 @@
       if (!tile || tile === btn || tile.dataset.relativeAvatar === relativeId) return;
       tile.dataset.relativeAvatar = relativeId;
       tile.className = "w-28 h-28 mx-auto mb-2 rounded-full bg-marigold-100 border-4 border-white shadow-sm p-2";
-      tile.innerHTML = `<img class="family-avatar-loading" src="${makeAvatarSvg(relativeId, "stir")}" alt="" />`;
+      if (tile && typeof makeAvatarSvg === "function") {
+        tile.innerHTML = `<img class="family-avatar-loading" src="${makeAvatarSvg(relativeId, "stir")}" alt="" />`;
+      }
     }
 
     window.addEventListener("DOMContentLoaded", () => {
       document.body.classList.toggle("live-mode", !CONFIG.USE_MOCK);
 
       const logo = document.querySelector("#brandBtn > span:first-child");
-      if (logo) {
+      if (logo && typeof makeDadiSvg === "function") {
         logo.className = "w-9 h-9 rounded-xl bg-marigold-100 border border-marigold-400/60 overflow-hidden flex items-center justify-center shadow-sm shrink-0";
         logo.innerHTML = makeDadiSvg({ variant: "logo", size: 36, still: true, label: "" });
       }

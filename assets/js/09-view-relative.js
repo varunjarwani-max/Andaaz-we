@@ -8,7 +8,17 @@
 
     async function renderRelativeView() {
       const stage = document.getElementById("mainStage");
+      if (!stage) return;
       const relatives = await api.listRelatives();
+      if (!Array.isArray(relatives) || relatives.length === 0) {
+        stage.innerHTML = `
+          <div class="max-w-xl mx-auto my-8 rounded-2xl bg-cream-50 border border-cream-300 p-6 text-center text-cocoa-900">
+            <h2 class="font-serif text-xl font-bold">No family profiles loaded</h2>
+            <p class="text-sm text-cocoa-700 mt-1">Please check your backend configuration or refresh the page.</p>
+          </div>
+        `;
+        return;
+      }
       const rel = relatives.find(r => r.relativeId === AppState.selectedRelativeId) || relatives[0];
       const recipes = await api.listRecipes(rel.relativeId);
 
